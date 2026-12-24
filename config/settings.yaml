@@ -1,0 +1,40 @@
+# Thresholds, windows and light levels (PRD P7: nothing of this kind in code). No secrets here.
+# Values are starting points; calibrate on our own camera.
+
+capture:
+  process_fps: 5            # frames analysed per second
+  transport: tcp            # RTSP over TCP
+
+live:                       # how the dashboard plays the camera (web/js/player.js)
+  stream: sub               # sub stream for the browser; main stream goes to recognition
+  playback: mjpeg           # mjpeg (FastAPI, boxes drawn in) | webrtc | hls (MediaMTX bridge)
+  webrtc_url: http://127.0.0.1:8889/cam1/whep
+  hls_url: http://127.0.0.1:8888/cam1/index.m3u8
+  # Until the backend runs, the dashboard shows a simulated feed (or a test URL from the Cameras page).
+
+light:                      # stage 2, mean brightness 0-255
+  bright_min: 110           # >= this -> BRIGHT
+  dark_max: 45              # <= this -> DARK (faces not trusted, minute = not covered)
+  contrast_min: 18
+
+detect:                     # stage 3
+  model: ultralytics-yolo   # size TBD (CPU only on S's laptop)
+  person_conf: 0.45
+  person_conf_dim: 0.35
+
+faces:                      # stages 5-9, InsightFace buffalo_l (non-commercial licence)
+  detector: scrfd_det_10g
+  embedder: arcface_w600k_r50   # 512-d
+  min_face_px: 60
+  min_face_px_dim: 80
+  min_sharpness: 80
+  min_sharpness_dim: 50
+  select_window_s: 60       # best crop per track per window
+  match_threshold: 0.42     # cosine similarity; below -> unknown
+
+movement:                   # §12 entry / exit
+  mode: frame_edge          # frame_edge | door_line (door in view is still an open question)
+  door_line: null           # {x1, y1, x2, y2, inward: 1|-1} in main-stream pixels, drawn on the dashboard
+  edge_margin_px: 40
+  exit_grace_s: 20
+  min_track_frames: 8

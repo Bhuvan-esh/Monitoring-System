@@ -1,0 +1,8 @@
+.env
+data/crops/*
+data/snapshots/
+data/clips/
+!data/crops/.gitkeep
+__pycache__/
+*.pyc
+.venv/

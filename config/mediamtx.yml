@@ -1,0 +1,32 @@
+# MediaMTX: optional bridge that turns the camera's RTSP stream into WebRTC (WHEP) and HLS for the
+# browser. Started only with:  docker compose --profile media up -d media
+#
+# The camera URL is NOT written here. docker-compose passes it in from .env as
+# MTX_PATHS_CAM1_SOURCE, which overrides paths.cam1.source below.
+#
+# Browser URLs once running:
+#   WebRTC (WHEP): http://127.0.0.1:8889/cam1/whep
+#   HLS:           http://127.0.0.1:8888/cam1/index.m3u8
+
+logLevel: info
+
+rtsp: no          # we only pull from the camera; no need to re-serve RTSP
+rtmp: no
+srt: no
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# Docker Desktop on Windows/macOS: the browser must reach the container's UDP port.
+# If WebRTC connects but shows no picture, add the host's LAN IP here.
+webrtcAdditionalHosts: [127.0.0.1]
+
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowLatency
+
+paths:
+  cam1:
+    source: rtsp://placeholder-overridden-by-env/   # MTX_PATHS_CAM1_SOURCE
+    rtspTransport: tcp        # architecture §7: RTSP over TCP
+    sourceOnDemand: yes       # only pull from the camera while someone is watching

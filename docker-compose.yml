@@ -1,0 +1,53 @@
+# One compose file for every service (architecture §11a). Ports bound to 127.0.0.1 only.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+
+  # Optional RTSP -> WebRTC/HLS bridge for the live view [my call, see README].
+  # Not started by default: docker compose --profile media up -d media
+  media:
+    image: bluenviron/mediamtx:latest
+    profiles: ["media"]
+    environment:
+      MTX_PATHS_CAM1_SOURCE: ${CAMERA_RTSP_SUB_URL}
+    volumes:
+      - ./config/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "127.0.0.1:8889:8889"       # WebRTC (WHEP) signalling
+      - "127.0.0.1:8189:8189/udp"   # WebRTC media
+      - "127.0.0.1:8888:8888"       # HLS
+
+  # The services below have no Dockerfile yet (skeleton only). Uncomment as each is built.
+  # api:
+  #   build: ./api
+  #   env_file: .env
+  #   volumes: ["./config:/app/config:ro", "./data:/app/data", "./web:/app/web:ro"]
+  #   ports: ["127.0.0.1:8000:8000"]
+  #   depends_on: { db: { condition: service_healthy } }
+  # vision:
+  #   build: ./services/vision
+  #   env_file: .env
+  #   volumes: ["./config:/app/config:ro", "./data:/app/data"]
+  #   depends_on: { db: { condition: service_healthy } }
+  # marking:
+  #   build: ./services/marking
+  #   env_file: .env
+  #   volumes: ["./config:/app/config:ro"]
+  #   depends_on: { db: { condition: service_healthy } }
+
+volumes:
+  pgdata:

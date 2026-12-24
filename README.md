@@ -1,0 +1,95 @@
+# Camera Attendance Prototype
+
+Face-recognition attendance from a fixed IP camera. See `docs/architecture.md` for the design.
+
+## Layout
+
+```
+attendance-prototype/
+├── docs/architecture.md      design (read first)
+├── config/settings.yaml      thresholds, windows, light levels (no secrets)
+├── .env.example              camera URL + DB password go in .env (never committed)
+├── docker-compose.yml        Postgres 16 + pgvector
+├── db/schema.sql             tables, incl. the face embedding table and movement_event
+├── services/
+│   ├── capture/              [1] RTSP → frames, camera health
+│   ├── vision/               [2]-[10] light, YOLO people, tracking, faces, embed, match, entry/exit
+│   └── marking/              [11] IN/OUT log per day and session (after each session)
+├── api/                      FastAPI: live view, enrolment, sightings, events, sessions
+├── web/                      Tailwind dashboard, one page per pipeline step (working, sample data)
+├── data/crops/               face crops (evidence), not committed
+└── scripts/                  one-off tools (test stream, enrol batch)
+```
+
+## Status
+- **Dashboard (`web/`): built**, running on sample data until the backend exists.
+- Everything else: skeleton only. Stage files describe their job; no logic yet.
+  Build order is in `docs/architecture.md` §10.
+
+## Run the dashboard
+```
+cd web
+python -m http.server 5500 --bind 127.0.0.1
+```
+Open http://127.0.0.1:5500
+
+## Start the database
+```
+cp .env.example .env    # fill in values
+docker compose up -d db
+```
+`db/schema.sql` is loaded on the first start.
+
+## Connecting the RTSP camera to the dashboard
+
+Browsers cannot play `rtsp://`, so the stream is converted on the server and the dashboard plays
+whatever format the camera config names. `web/js/player.js` handles all of them:
+
+| `live.playback` | Path | Delay | Notes |
+|---|---|---|---|
+| `mjpeg` | camera → FastAPI (`/api/live/1.mjpg`) | ~1 s | Simplest; boxes drawn into the picture by the backend |
+| `webrtc` | camera → MediaMTX → browser (WHEP) | < 1 s | Boxes come from `WS /api/live/1/tracks` |
+| `hls` | camera → MediaMTX → browser | 2–6 s | Works in every browser |
+| simulated | none | – | Default until a camera is connected |
+
+Steps:
+1. Put `CAMERA_RTSP_URL` and `CAMERA_RTSP_SUB_URL` in `.env`.
+2. Check it opens: `python scripts/test_stream.py` (or VLC).
+3. Either run the backend (MJPEG) or start the bridge: `docker compose --profile media up -d media`.
+4. Set `live.playback` in `config/settings.yaml`.
+
+To try a camera **before the backend exists**: start the MediaMTX bridge, open **Cameras** in the
+dashboard, and save `http://127.0.0.1:8889/cam1/whep` (WebRTC) or
+`http://127.0.0.1:8888/cam1/index.m3u8` (HLS) as a test stream URL. The live view switches to it;
+"Back to simulated" undoes it. The camera password never goes into the browser.
+
+MediaMTX as the bridge is **[my call]**, not in the architecture doc. go2rtc would work the same way.
+The MediaMTX setup has not been tried against the real camera yet.
+
+## Dashboard pages
+
+| Page | Architecture | Shows | Backend call later |
+|---|---|---|---|
+| Overview | – | People in the room, people seen today, entries/exits, uptime, occupancy chart, current session | several below |
+| Live view | §7.1, §12 | Feed with person boxes, track ids, names, light level; entry/exit by frame edge or a drawn door line | `GET /api/live.mjpg`, `PUT /api/settings/movement` |
+| Attendance log | §12 | First in / last out per person, every IN/OUT event, CSV export | `GET /api/events` |
+| Sessions | §7.5 + §12 | Each lecture, minutes each person was in the room, evidence (best face, events, snapshots) | `GET /api/sessions` |
+| Directory & enrol | §7.3 | Gallery; add a person from uploads or a camera capture, with quality + look-alike checks | `GET/POST /api/people`, `POST /api/camera/snapshot`, `POST /api/enrol/check` |
+| Recognition | §7.4 | Best face crop per track per window, score, light | `GET /api/sightings` |
+| Cameras | §9, §13 | Connection status, server-side RTSP test, stream preview, test stream URL, setup steps | `GET /api/cameras`, `POST /api/cameras/{id}/test` |
+| Camera health | §7.2, §5 | Per-minute OK / fault / dark, lighting timeline | `GET /api/camera/health` |
+| Settings | §9 | Values from `config/settings.yaml` (read-only) | `GET /api/settings` |
+
+All data goes through `web/js/api.js`. Set `API_BASE` (e.g. `http://127.0.0.1:8000/api`) and every
+page switches from `web/js/mock-data.js` to the endpoints above; the mock objects show the JSON
+shape each endpoint should return. The full endpoint list is in `api/main.py`.
+
+The dashboard records **times only** (§12 scope change): no attendance percentage, no
+present/absent or late rules. "Not seen" is never shown as absent.
+
+## Still open (architecture §13)
+- Is the door in the camera view? Both modes are in the live view; pick one once known.
+- Snapshot only, or a short clip too, per entry/exit event?
+- Which camera controls (ONVIF) the dashboard needs, and who may use them. Not built.
+- The marking rules, if attendance outcomes come back into scope.
+- YOLO model size for CPU-only running.

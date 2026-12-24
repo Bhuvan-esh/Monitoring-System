@@ -1,0 +1,133 @@
+// Stream player. Browsers cannot play RTSP, so the backend turns the camera's RTSP stream into
+// one of these browser formats, and the camera config says which one to use:
+//
+//   { type: 'mjpeg',  url: '/api/live/1.mjpg' }                 FastAPI re-streams frames (boxes can be drawn server-side)
+//   { type: 'hls',    url: 'http://127.0.0.1:8888/cam1/index.m3u8' }   e.g. MediaMTX / go2rtc, 2-6 s delay
+//   { type: 'webrtc', url: 'http://127.0.0.1:8889/cam1/whep' }        WHEP (MediaMTX / go2rtc), < 1 s delay
+//   { type: 'simulated' }                                        no camera yet: live.js draws a fake room
+//
+// Changing camera or format later is a config change, not a dashboard change.
+const Player = (() => {
+  const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+  let hlsLoading = null;
+  const loadHlsJs = () => hlsLoading || (hlsLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = HLS_JS; s.onload = () => resolve(window.Hls); s.onerror = () => reject(new Error('could not load hls.js'));
+    document.head.appendChild(s);
+  }));
+
+  /**
+   * Mount a stream into `container`.
+   * onStatus(state, detail) gets 'connecting' | 'playing' | 'error'.
+   * Returns { el, destroy() }. Retries automatically after an error.
+   */
+  function mount(container, source, onStatus = () => {}) {
+    let destroyed = false;
+    let cleanup = () => {};
+    let retryTimer = null;
+    let el = null;
+    let attempt = 0; // each start() gets a number; errors from older attempts are ignored
+
+    const fail = (err, from) => {
+      if (destroyed || from !== attempt) return;
+      attempt++; // stale handlers (e.g. onerror fired by cleanup) now do nothing
+      onStatus('error', err?.message || String(err));
+      const c = cleanup; cleanup = () => {}; c();
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(start, 5000); // camera or bridge may come back
+    };
+
+    const media = (tag) => {
+      container.querySelector('[data-player]')?.remove();
+      el = document.createElement(tag);
+      el.dataset.player = '1';
+      el.className = 'w-full aspect-video object-contain bg-stone-900 block';
+      if (tag === 'video') { el.muted = true; el.autoplay = true; el.playsInline = true; }
+      container.prepend(el);
+      return el;
+    };
+
+    async function start() {
+      if (destroyed) return;
+      const my = attempt;
+      onStatus('connecting');
+      try {
+        if (source.type === 'mjpeg') {
+          const img = media('img');
+          img.alt = 'Live camera';
+          img.style.visibility = 'hidden'; // no broken-image icon while connecting
+          img.onload = () => { img.style.visibility = ''; onStatus('playing'); };
+          img.onerror = () => fail(new Error('MJPEG stream not reachable'), my);
+          cleanup = () => { img.onload = img.onerror = null; img.removeAttribute('src'); };
+          img.src = source.url + (source.url.includes('?') ? '&' : '?') + 't=' + Date.now();
+        } else if (source.type === 'hls') {
+          const video = media('video');
+          video.onplaying = () => onStatus('playing');
+          if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.onerror = () => fail(new Error('HLS stream not reachable'), my);
+            cleanup = () => { video.onerror = null; video.removeAttribute('src'); video.load(); };
+            video.src = source.url; // Safari plays HLS natively
+          } else {
+            const Hls = await loadHlsJs();
+            if (my !== attempt || destroyed) return;
+            const hls = new Hls({ liveSyncDurationCount: 2 });
+            cleanup = () => hls.destroy();
+            hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fail(new Error('HLS: ' + d.details), my); });
+            hls.loadSource(source.url);
+            hls.attachMedia(video);
+          }
+        } else if (source.type === 'webrtc') {
+          const video = media('video');
+          video.onplaying = () => onStatus('playing');
+          const pc = new RTCPeerConnection({ iceServers: source.iceServers || [] });
+          cleanup = () => { pc.onconnectionstatechange = null; pc.close(); video.srcObject = null; };
+          pc.addTransceiver('video', { direction: 'recvonly' });
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+          pc.ontrack = (ev) => { video.srcObject = ev.streams[0]; };
+          pc.onconnectionstatechange = () => {
+            if (['failed', 'disconnected'].includes(pc.connectionState)) fail(new Error('WebRTC ' + pc.connectionState), my);
+          };
+          await pc.setLocalDescription(await pc.createOffer());
+          const res = await fetch(source.url, {
+            method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp,
+          });
+          if (!res.ok) throw new Error(`WHEP ${res.status}`);
+          await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
+        } else {
+          throw new Error(`unknown stream type "${source.type}"`);
+        }
+      } catch (err) {
+        fail(err, my);
+      }
+    }
+
+    start();
+    return {
+      get el() { return el; },
+      destroy() {
+        destroyed = true;
+        clearTimeout(retryTimer);
+        cleanup();
+        el?.remove();
+      },
+    };
+  }
+
+  // Live detections for formats where the server does not burn boxes into the picture
+  // (HLS, WebRTC). The backend pushes JSON frames over a WebSocket:
+  //   { w: 1920, h: 1080, light: 'BRIGHT', tracks: [{ id, x, y, w, h, name|null, score }] }
+  function tracks(url, onFrame, onStatus = () => {}) {
+    let ws = null, closed = false, timer = null;
+    const connect = () => {
+      if (closed) return;
+      ws = new WebSocket(url);
+      ws.onopen = () => onStatus('open');
+      ws.onmessage = (ev) => { try { onFrame(JSON.parse(ev.data)); } catch { /* ignore bad frame */ } };
+      ws.onclose = () => { onStatus('closed'); if (!closed) timer = setTimeout(connect, 3000); };
+    };
+    connect();
+    return () => { closed = true; clearTimeout(timer); ws?.close(); };
+  }
+
+  return { mount, tracks };
+})();
