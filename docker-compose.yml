@@ -16,6 +16,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       retries: 10
+    networks: [data]
 
   # Applies db/migrations when it starts, so it must be able to reach the database first.
   api:
@@ -24,15 +25,35 @@ services:
     environment:
       <<: *database
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      WORKER_SECRET: ${WORKER_SECRET:?Set WORKER_SECRET in your .env file}
     ports: ["127.0.0.1:8000:8000"]
+    networks: [data, pipeline]
     depends_on: { db: { condition: service_healthy } }
+
+  # Finds faces and turns them into embeddings. It has no way to reach the database and opens no port.
+  # The first start downloads the face models (276 MB).
+  vision:
+    build: { context: ., dockerfile: services/vision/Dockerfile, target: app }
+    restart: unless-stopped
+    environment:
+      WORKER_SECRET: ${WORKER_SECRET:?Set WORKER_SECRET in your .env file}
+    networks: [pipeline]
+    volumes: ["models:/models"]
 
   # Backend and database tests, in a separate database:  docker compose run --rm --build tests
   tests:
     build: { context: ., dockerfile: api/Dockerfile, target: test }
     profiles: ["test"]
     environment: *database
+    networks: [data]
     depends_on: { db: { condition: service_healthy } }
+
+  # Tests of the face code:  docker compose run --rm --build vision-tests
+  vision-tests:
+    build: { context: ., dockerfile: services/vision/Dockerfile, target: test }
+    profiles: ["test"]
+    networks: [pipeline]
+    volumes: ["models:/models"]
 
   # Optional RTSP -> WebRTC/HLS bridge for the live view [my call, see README].
   # Not started by default: docker compose --profile media up -d media
@@ -49,16 +70,16 @@ services:
       - "127.0.0.1:8888:8888"       # HLS
 
   # The services below have no Dockerfile yet (skeleton only). Uncomment as each is built.
-  # vision:
-  #   build: ./services/vision
-  #   env_file: .env
-  #   volumes: ["./config:/app/config:ro", "./data:/app/data"]
-  #   depends_on: { db: { condition: service_healthy } }
   # marking:
   #   build: ./services/marking
   #   env_file: .env
   #   volumes: ["./config:/app/config:ro"]
   #   depends_on: { db: { condition: service_healthy } }
 
+networks:
+  data:
+  pipeline:
+
 volumes:
+  models:
   pgdata:

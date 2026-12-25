@@ -88,6 +88,7 @@ ROUTES = [
     ("GET", "/permissions", 2), ("POST", "/permissions", 2), ("POST", "/permissions/1/decision", 2),
     ("GET", "/users", 3), ("POST", "/users", 3), ("PATCH", "/users/1", 3), ("POST", "/users/1/password", 3),
     ("POST", "/people", 3), ("PATCH", "/people/1", 3), ("PUT", "/schedule", 3),
+    ("POST", "/people/1/faces", 3), ("DELETE", "/people/1/faces", 3), ("POST", "/enrol/check", 3),
 ]
 
 

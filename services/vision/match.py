@@ -1,5 +1,5 @@
-"""[9] MATCH: exact cosine nearest neighbour against face_template (pgvector). Accept only at
-or above faces.match_threshold, else unknown (PRD P1). Keep the score as evidence.
+"""[9] MATCH: the decision itself is in api/identify.py, because this worker may not read the database.
+This stage will only ask the backend for a name to show on the live picture (spec 5.3).
 
 Skeleton only: no logic yet. See docs/architecture.md.
 """

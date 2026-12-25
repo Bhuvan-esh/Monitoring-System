@@ -11,8 +11,9 @@ FROM base AS test
 COPY api/requirements-dev.txt api/requirements-dev.txt
 RUN pip install --no-cache-dir -r api/requirements-dev.txt
 COPY services services
+COPY scripts scripts
 COPY tests tests
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", "--ignore=tests/vision"]
 
 FROM base AS app
 RUN useradd --system app

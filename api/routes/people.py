@@ -1,4 +1,4 @@
-"""Faculty records (spec 11.3). Photos and face data come with Phase 2, the timeline with Phase 4.
+"""Faculty records (spec 11.3). Face photos are in faces.py; the timeline comes with Phase 4.
 
 The fields the dashboard already reads (id, name, role, group, consent, templates, enrolled_at) are kept.
 """

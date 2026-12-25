@@ -21,12 +21,14 @@ attendance-prototype/
 ├── tests/                    backend and database tests
 ├── web/                      Tailwind dashboard, one page per pipeline step (working, sample data)
 ├── data/crops/               face crops (evidence), not committed
-└── scripts/                  one-off tools (test stream, enrol batch)
+└── scripts/                  one-off tools (camera test, live view, enrol photos, try matching)
 ```
 
 ## Status
 - **Database and backend (Phase 1): built.** Sign-in, roles, user accounts, faculty records, schedule and
   permissions. Not connected to the dashboard yet (Phase 5).
+- **Face enrolment and matching (Phase 2): built, not yet measured on real faces.** The limits under `faces:` in
+  `config/settings.yaml` are starting values.
 - **Dashboard (`web/`): built**, still running on sample data.
 - Everything else: skeleton only. Stage files describe their job; no logic yet.
   Phases are in `docs/build-specification.md` section 19.
@@ -42,10 +44,10 @@ Open http://127.0.0.1:5500
 Docker Desktop must be running. Keep `.env` **outside OneDrive**, because it will hold passwords. In PowerShell:
 ```
 mkdir $HOME\fpf-private
-copy .env.example $HOME\fpf-private\.env      # then set POSTGRES_PASSWORD in it
+copy .env.example $HOME\fpf-private\.env      # then set POSTGRES_PASSWORD and WORKER_SECRET in it
 $env:COMPOSE_ENV_FILES = "$HOME\fpf-private\.env"   # needed in every new PowerShell window
 
-docker compose up -d --build api
+docker compose up -d --build api vision    # the first start of vision downloads the face models (276 MB)
 docker compose exec api python -m api.create_admin    # first administrator; there is no default account
 ```
 Then open http://127.0.0.1:8000/api/docs to try the API (that page needs internet access; the API does not).
@@ -58,8 +60,24 @@ Then open http://127.0.0.1:8000/api/docs to try the API (that page needs interne
 ## Test the backend
 ```
 docker compose run --rm --build tests
+docker compose run --rm --build vision-tests
 ```
 The tests use their own database (`attendance_test`) and never touch the real one.
+
+## Enrol faces and try matching
+Only people who have agreed in writing. Keep the photos outside OneDrive and Git:
+```
+fpf-private\enrolment-photos\FAC001 - Full Name\1.jpg     3 to 6 photos of each person
+fpf-private\test-photos\FAC001\a.jpg                      other photos of the same people
+fpf-private\test-photos\Unknown\b.jpg                     people who are not registered
+```
+```
+python scripts/enrol_batch.py       # checks and enrols the first folder
+python scripts/try_matching.py      # says who is in each photo of the second folder; stores nothing
+docker compose exec api python -m api.measure_matching    # compares the enrolled photos with each other
+```
+Photos are checked in memory. The database keeps only the embedding, and no address returns it. If the face
+model changes, enrol the photos again.
 
 ## Connecting the RTSP camera to the dashboard
 

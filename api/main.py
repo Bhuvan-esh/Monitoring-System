@@ -1,6 +1,6 @@
 """FastAPI service. All paths are under /api; interactive documentation is at /api/docs.
 
-Working (Phase 1): /health, /auth, /users, /people, /schedule, /permissions.
+Working: /health, /auth, /users, /people, /schedule, /permissions (Phase 1), /people/{id}/faces, /enrol/check (Phase 2).
 
 Still to build, in the phase named by docs/build-specification.md. The dashboard (web/js/api.js) expects:
   GET  /cameras                   [{id, name, room, brand, resolution, fps, transport, status,
@@ -16,8 +16,6 @@ Still to build, in the phase named by docs/build-specification.md. The dashboard
   GET  /sightings?day=today       sighting rows
   GET  /sessions?day=today        today's sessions
   GET  /stats/yesterday           comparison figures for the overview
-  POST /people/{id}/faces         enrolment photos
-  POST /enrol/check               face found, size, sharpness, look-alike for one photo
   GET  /settings                  config/settings.yaml merged with the setting table
   PUT  /settings/movement         door line, written to setting + audit_log
 """
@@ -32,7 +30,7 @@ from fastapi.responses import JSONResponse
 from . import db
 from .config import settings
 from .migrate import migrate
-from .routes import auth, people, permissions, schedule, users
+from .routes import auth, faces, people, permissions, schedule, users
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -49,7 +47,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Faculty Movement Monitoring", lifespan=lifespan,
               docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
 router = APIRouter(prefix="/api")
-for module in (auth, users, people, schedule, permissions):
+for module in (auth, users, people, faces, schedule, permissions):
     router.include_router(module.router)
 
 

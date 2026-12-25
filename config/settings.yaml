@@ -39,7 +39,13 @@ faces:                      # stages 5-9, InsightFace buffalo_l (non-commercial 
   min_sharpness: 80
   min_sharpness_dim: 50
   select_window_s: 60       # best crop per track per window
-  match_threshold: 0.42     # cosine similarity; below -> unknown
+  min_detection_score: 0.5
+  enrol_min_face_px: 112    # enrolment photos must be better than gate pictures
+  match_threshold: 0.42     # cosine similarity; below -> no name
+  match_margin: 0.06        # the best person must lead the second-best by this much
+  possible_match: 0.30      # between this and match_threshold -> low_confidence, for review
+  same_person_min: 0.30     # a new photo less like the person's other photos than this is refused
+  max_templates: 10         # photos kept per person
 
 movement:                   # §12 entry / exit
   mode: frame_edge          # frame_edge | door_line (door in view is still an open question)
