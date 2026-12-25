@@ -10,6 +10,7 @@ COPY api api
 FROM base AS test
 COPY api/requirements-dev.txt api/requirements-dev.txt
 RUN pip install --no-cache-dir -r api/requirements-dev.txt
+COPY services services
 COPY tests tests
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
 

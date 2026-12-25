@@ -14,6 +14,8 @@ pages.live = {
     const real = source.type !== 'simulated';
     const typeLabel = { simulated: 'Simulated feed', mjpeg: 'MJPEG', hls: 'HLS', webrtc: 'WebRTC' }[source.type] || source.type;
     const mv = settings.movement;
+    // A real picture before the backend exists: do not show sample names and counts beside it.
+    const pictureOnly = real && api.isMock;
 
     view.innerHTML = `
       <div class="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4 fade-in">
@@ -24,7 +26,7 @@ pages.live = {
                 <span id="live-pill" class="pill pill-red"><span class="dot animate-pulse"></span>LIVE</span>
                 <div>
                   <div class="card-title">${ui.esc(cam.name)} · ${ui.esc(cam.room)}</div>
-                  <div class="card-sub">${ui.esc(cam.brand)} · ${ui.esc(cam.resolution)} · ${cam.fps} fps · ${ui.esc(settings.live?.stream || 'sub')} stream</div>
+                  <div class="card-sub">${pictureOnly ? 'Real picture · people are not detected yet' : `${ui.esc(cam.brand)} · ${ui.esc(cam.resolution)} · ${cam.fps} fps · ${ui.esc(settings.live?.stream || 'sub')} stream`}</div>
                 </div>
               </div>
               <div class="flex items-center gap-2">
@@ -78,9 +80,9 @@ pages.live = {
 
         <div class="space-y-4">
           <div class="grid grid-cols-3 gap-3">
-            <div class="card p-4"><div class="kpi-label">In view</div><div id="st-people" class="text-2xl font-semibold num mt-1">0</div></div>
-            <div class="card p-4"><div class="kpi-label">Identified</div><div id="st-known" class="text-2xl font-semibold num mt-1 text-brand-600">0</div></div>
-            <div class="card p-4"><div class="kpi-label">Unknown</div><div id="st-unknown" class="text-2xl font-semibold num mt-1 text-stone-500">0</div></div>
+            <div class="card p-4"><div class="kpi-label">In view</div><div id="st-people" class="text-2xl font-semibold num mt-1">${pictureOnly ? '–' : 0}</div></div>
+            <div class="card p-4"><div class="kpi-label">Identified</div><div id="st-known" class="text-2xl font-semibold num mt-1 text-brand-600">${pictureOnly ? '–' : 0}</div></div>
+            <div class="card p-4"><div class="kpi-label">Unknown</div><div id="st-unknown" class="text-2xl font-semibold num mt-1 text-stone-500">${pictureOnly ? '–' : 0}</div></div>
           </div>
 
           <div class="card">
@@ -91,7 +93,7 @@ pages.live = {
       </div>`;
 
     const evList = view.querySelector('#live-events');
-    const feed = events.slice(0, 12);
+    const feed = pictureOnly ? [] : events.slice(0, 12);
     const renderEvents = () => {
       evList.innerHTML = feed.map((e) => `
         <li class="px-5 py-3 flex items-center gap-3 text-sm fade-in">
@@ -101,7 +103,7 @@ pages.live = {
             <div class="text-xs text-stone-400 num">${ui.time(e.ts)} · track #${e.track_id}</div>
           </div>
           ${ui.dirBadge(e.direction)}
-        </li>`).join('') || ui.empty('No movement yet today');
+        </li>`).join('') || ui.empty(pictureOnly ? 'Starts when face recognition is connected' : 'No movement yet today');
     };
     renderEvents();
 

@@ -16,6 +16,40 @@ const Player = (() => {
     document.head.appendChild(s);
   }));
 
+  // Reads multipart JPEGs one by one. Each part must carry a Content-Length.
+  async function readMjpeg(url, signal, onPicture) {
+    let res;
+    try { res = await fetch(url, { signal, cache: 'no-store' }); } catch (err) {
+      throw signal.aborted ? err : new Error('MJPEG stream not reachable');
+    }
+    if (!res.ok) throw new Error((await res.text()).slice(0, 300) || `MJPEG ${res.status}`);
+    const reader = res.body.getReader();
+    let buf = new Uint8Array(0);
+    const headerEnd = () => {
+      for (let i = 0; i + 3 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) return i + 4;
+      return -1;
+    };
+    let need = 0; // bytes of the current picture, 0 while reading its header
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const joined = new Uint8Array(buf.length + value.length);
+      joined.set(buf); joined.set(value, buf.length); buf = joined;
+      for (;;) {
+        if (!need) {
+          const end = headerEnd();
+          if (end < 0) break;
+          need = +(/content-length:\s*(\d+)/i.exec(new TextDecoder().decode(buf.subarray(0, end)))?.[1] || 0);
+          if (!need || need > 2e7) throw new Error('not a picture stream');
+          buf = buf.slice(end);
+        }
+        if (buf.length < need) break;
+        onPicture(new Blob([buf.subarray(0, need)], { type: 'image/jpeg' }));
+        buf = buf.slice(need); need = 0;
+      }
+    }
+  }
+
   /**
    * Mount a stream into `container`.
    * onStatus(state, detail) gets 'connecting' | 'playing' | 'error'.
@@ -56,10 +90,22 @@ const Player = (() => {
           const img = media('img');
           img.alt = 'Live camera';
           img.style.visibility = 'hidden'; // no broken-image icon while connecting
-          img.onload = () => { img.style.visibility = ''; onStatus('playing'); };
-          img.onerror = () => fail(new Error('MJPEG stream not reachable'), my);
-          cleanup = () => { img.onload = img.onerror = null; img.removeAttribute('src'); };
-          img.src = source.url + (source.url.includes('?') ? '&' : '?') + 't=' + Date.now();
+          const abort = new AbortController();
+          let shown = null, watchdog = null;
+          cleanup = () => { clearTimeout(watchdog); abort.abort(); img.onload = null; if (shown) URL.revokeObjectURL(shown); };
+          // A plain <img> keeps the last picture when the stream stops, and would still look live.
+          const alive = (ms) => { clearTimeout(watchdog); watchdog = setTimeout(() => fail(new Error('no new picture from the camera'), my), ms); };
+          alive(30000);
+          img.onload = () => { img.style.visibility = ''; onStatus('playing'); img.onload = null; };
+          await readMjpeg(source.url, abort.signal, (jpeg) => {
+            if (destroyed || my !== attempt) return;
+            alive(8000);
+            const old = shown;
+            shown = URL.createObjectURL(jpeg);
+            img.src = shown;
+            if (old) URL.revokeObjectURL(old);
+          });
+          throw new Error('the picture stopped');
         } else if (source.type === 'hls') {
           const video = media('video');
           video.onplaying = () => onStatus('playing');

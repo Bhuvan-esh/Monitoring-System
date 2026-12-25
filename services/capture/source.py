@@ -1,10 +1,11 @@
 """Where the video comes from: CAMERA_SOURCE is a recorded file or an rtsp:// address (spec 15.2).
 
 The login is kept in CAMERA_USERNAME and CAMERA_PASSWORD, so a password may contain any character and
-the address can be shown without it. Used by scripts/test_stream.py, and later by the vision worker.
-Standard library only.
+the address can be shown without it. Used by scripts/test_stream.py and live_view.py, and later by the vision worker.
+Only open_video needs OpenCV.
 """
 import hashlib
+import os
 import re
 import secrets
 import socket
@@ -15,6 +16,14 @@ from urllib.parse import quote, urlsplit
 
 class CameraError(Exception):
     """A problem described in words that can be shown to the person. Never contains the password."""
+
+
+class LoginRefused(CameraError):
+    """Wrong username or password. Do not retry by itself: the camera may lock the account."""
+
+
+def default_env_file() -> Path:
+    return Path(os.environ.get("COMPOSE_ENV_FILES", "").split(",")[0] or Path.home() / "fpf-private" / ".env")
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -72,6 +81,33 @@ def source_from(env: dict[str, str]) -> Source:
         if not valid:
             raise CameraError("CAMERA_SOURCE is not a complete address. It should look like rtsp://192.168.1.50:554/")
     return source
+
+
+def load_source(env_file: Path) -> Source:
+    if not env_file.is_file():
+        raise CameraError(f"There is no settings file at {env_file}")
+    source = source_from(read_env_file(env_file))
+    if not source.is_rtsp and not Path(source.address).is_file():
+        raise CameraError(f"The video file {source.address} does not exist.")
+    return source
+
+
+def open_video(source: Source):
+    """Open the video. Returns the OpenCV module and the open video, which the caller must release."""
+    # Set before OpenCV loads: TCP transport, and no library messages, which could show the password.
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
+    os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "-8"
+    os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
+    try:
+        import cv2
+    except ImportError:
+        raise CameraError("Reading the video needs OpenCV:  python -m pip install opencv-python-headless") from None
+    options = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000]
+    video = cv2.VideoCapture(source.open_url, cv2.CAP_FFMPEG, options)
+    if not video.isOpened():
+        video.release()
+        raise CameraError("The video did not open.")
+    return cv2, video
 
 
 def _challenge(headers: list[tuple[str, str]]) -> tuple[str, dict]:
@@ -150,7 +186,7 @@ def probe(source: Source, timeout: float = 6) -> str:
         except OSError:
             raise CameraError(f"{host} accepted the connection and then stopped answering.") from None
     if code in (401, 403):
-        raise CameraError("The camera refused the username or password. Correct it before trying again: "
+        raise LoginRefused("The camera refused the username or password. Correct it before trying again: "
                           "several wrong attempts can lock the account.")
     if code == 404:
         raise CameraError("The login works or is not needed, but there is no stream at this address. "

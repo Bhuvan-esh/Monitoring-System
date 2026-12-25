@@ -77,13 +77,13 @@ pages.cameras = {
           </form>
 
           <div class="card self-start">
-            <div class="card-head"><div><div class="card-title">Connecting the camera later</div><div class="card-sub">Four steps, no dashboard changes needed</div></div></div>
+            <div class="card-head"><div><div class="card-title">Connecting the camera</div><div class="card-sub">Four steps</div></div></div>
             <ol class="p-5 space-y-4 text-sm">
               ${[
-                ['Put the camera address in <span class="font-mono text-xs">.env</span>', '<span class="font-mono text-xs">CAMERA_RTSP_URL</span> (main stream, for recognition) and <span class="font-mono text-xs">CAMERA_RTSP_SUB_URL</span> (sub stream, for the live view). CP Plus serves the stream at the RTSP root path.'],
-                ['Check the stream opens', 'Run <span class="font-mono text-xs">python scripts/test_stream.py</span>, or open the URL in VLC.'],
-                ['Pick how the browser plays it', '<b>MJPEG</b> from our FastAPI (simplest, boxes drawn in) or <b>WebRTC / HLS</b> from the MediaMTX bridge: <span class="font-mono text-xs">docker compose --profile media up -d media</span>.'],
-                ['Set it in <span class="font-mono text-xs">config/settings.yaml</span>', '<span class="font-mono text-xs">live.playback</span> = mjpeg, webrtc or hls. The backend sends it to the dashboard with <span class="font-mono text-xs">GET /api/cameras</span>, and the live view switches over.'],
+                ['Fill in the private settings file', '<span class="font-mono text-xs">CAMERA_SOURCE</span>, <span class="font-mono text-xs">CAMERA_USERNAME</span> and <span class="font-mono text-xs">CAMERA_PASSWORD</span> in <span class="font-mono text-xs">fpf-private\\.env</span>, outside OneDrive. The login never goes into this page.'],
+                ['Check the camera', 'On the college network, run <span class="font-mono text-xs">python scripts/test_stream.py</span>. It names the step that fails.'],
+                ['Start the live picture', 'Run <span class="font-mono text-xs">python scripts/live_view.py</span> and leave it open.'],
+                ['Show it here', 'Under <b>Try a stream URL</b>, choose MJPEG and save <span class="font-mono text-xs">http://127.0.0.1:8890/cam1.mjpg</span>. The Live view switches over.'],
               ].map(([t, d], i) => `
                 <li class="flex gap-3">
                   <span class="h-6 w-6 shrink-0 rounded-full bg-brand-50 text-brand-700 grid place-items-center text-xs font-semibold">${i + 1}</span>

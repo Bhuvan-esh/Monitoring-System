@@ -81,13 +81,17 @@ Steps:
 2. On the college network, run `python scripts/test_stream.py`. It needs
    `python -m pip install opencv-python-headless` once. It names the step that fails, or prints the
    format, size and frame rate and saves one picture beside `.env`.
-3. Either run the backend (MJPEG) or start the bridge: `docker compose --profile media up -d media`.
-4. Set `live.playback` in `config/settings.yaml`.
+3. Run `python scripts/live_view.py` and leave it open. It connects to the camera only while someone
+   is watching, serves this computer only, and does not retry a refused login.
+4. In the dashboard at `http://127.0.0.1:5500`, open **Cameras**, choose MJPEG and save
+   `http://127.0.0.1:8890/cam1.mjpg`. "Back to simulated" undoes it. The camera password never goes
+   into the browser.
 
-To try a camera **before the backend exists**: start the MediaMTX bridge, open **Cameras** in the
-dashboard, and save `http://127.0.0.1:8889/cam1/whep` (WebRTC) or
-`http://127.0.0.1:8888/cam1/index.m3u8` (HLS) as a test stream URL. The live view switches to it;
-"Back to simulated" undoes it. The camera password never goes into the browser.
+Until face recognition is connected, the Live view shows only the picture, with no names or counts.
+The other pages still show sample data.
+
+For less delay, the optional MediaMTX bridge serves `http://127.0.0.1:8889/cam1/whep` (WebRTC) and
+`http://127.0.0.1:8888/cam1/index.m3u8` (HLS): `docker compose --profile media up -d media`.
 
 MediaMTX as the bridge is **[my call]**, not in the architecture doc. go2rtc would work the same way.
 The MediaMTX setup has not been tried against the real camera yet.
