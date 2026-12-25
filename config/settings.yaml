@@ -1,6 +1,15 @@
 # Thresholds, windows and light levels (PRD P7: nothing of this kind in code). No secrets here.
 # Values are starting points; calibrate on our own camera.
 
+college:
+  timezone: Asia/Kolkata    # working hours and breaks are entered in this zone; the database stores UTC
+
+auth:                       # dashboard sign-in
+  session_hours: 12         # sign in again after this long
+  min_password_length: 12
+  max_failed_logins: 5      # for one username, then wait lockout_minutes
+  lockout_minutes: 15
+
 capture:
   process_fps: 5            # frames analysed per second
   transport: tcp            # RTSP over TCP

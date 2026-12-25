@@ -2,11 +2,11 @@
 services:
   db:
     image: pgvector/pgvector:pg16
-    env_file: .env
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: unless-stopped
+    environment: &database
+      POSTGRES_DB: ${POSTGRES_DB:-attendance}
+      POSTGRES_USER: ${POSTGRES_USER:-attendance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -17,13 +17,30 @@ services:
       interval: 5s
       retries: 10
 
+  # Applies db/migrations when it starts, so it must be able to reach the database first.
+  api:
+    build: { context: ., dockerfile: api/Dockerfile, target: app }
+    restart: unless-stopped
+    environment:
+      <<: *database
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: { db: { condition: service_healthy } }
+
+  # Backend and database tests, in a separate database:  docker compose run --rm --build tests
+  tests:
+    build: { context: ., dockerfile: api/Dockerfile, target: test }
+    profiles: ["test"]
+    environment: *database
+    depends_on: { db: { condition: service_healthy } }
+
   # Optional RTSP -> WebRTC/HLS bridge for the live view [my call, see README].
   # Not started by default: docker compose --profile media up -d media
   media:
     image: bluenviron/mediamtx:latest
     profiles: ["media"]
     environment:
-      MTX_PATHS_CAM1_SOURCE: ${CAMERA_RTSP_SUB_URL}
+      MTX_PATHS_CAM1_SOURCE: ${CAMERA_RTSP_SUB_URL:-}
     volumes:
       - ./config/mediamtx.yml:/mediamtx.yml:ro
     ports:
@@ -32,12 +49,6 @@ services:
       - "127.0.0.1:8888:8888"       # HLS
 
   # The services below have no Dockerfile yet (skeleton only). Uncomment as each is built.
-  # api:
-  #   build: ./api
-  #   env_file: .env
-  #   volumes: ["./config:/app/config:ro", "./data:/app/data", "./web:/app/web:ro"]
-  #   ports: ["127.0.0.1:8000:8000"]
-  #   depends_on: { db: { condition: service_healthy } }
   # vision:
   #   build: ./services/vision
   #   env_file: .env

@@ -6,25 +6,30 @@ Face-recognition attendance from a fixed IP camera. See `docs/architecture.md` f
 
 ```
 attendance-prototype/
-├── docs/architecture.md      design (read first)
+├── docs/build-specification.md  what is being built, phase by phase (read first)
+├── docs/architecture.md      original classroom design; the build specification replaces it where they differ
 ├── config/settings.yaml      thresholds, windows, light levels (no secrets)
 ├── .env.example              camera URL + DB password go in .env (never committed)
 ├── docker-compose.yml        Postgres 16 + pgvector
-├── db/schema.sql             tables, incl. the face embedding table and movement_event
+├── db/schema.sql             original tables, incl. the face embedding table and movement_event
+├── db/migrations/            changes since then, applied when the API starts
 ├── services/
 │   ├── capture/              [1] RTSP → frames, camera health
 │   ├── vision/               [2]-[10] light, YOLO people, tracking, faces, embed, match, entry/exit
 │   └── marking/              [11] IN/OUT log per day and session (after each session)
-├── api/                      FastAPI: live view, enrolment, sightings, events, sessions
+├── api/                      FastAPI: sign-in, accounts, faculty, schedule, permissions (more to come)
+├── tests/                    backend and database tests
 ├── web/                      Tailwind dashboard, one page per pipeline step (working, sample data)
 ├── data/crops/               face crops (evidence), not committed
 └── scripts/                  one-off tools (test stream, enrol batch)
 ```
 
 ## Status
-- **Dashboard (`web/`): built**, running on sample data until the backend exists.
+- **Database and backend (Phase 1): built.** Sign-in, roles, user accounts, faculty records, schedule and
+  permissions. Not connected to the dashboard yet (Phase 5).
+- **Dashboard (`web/`): built**, still running on sample data.
 - Everything else: skeleton only. Stage files describe their job; no logic yet.
-  Build order is in `docs/architecture.md` §10.
+  Phases are in `docs/build-specification.md` section 19.
 
 ## Run the dashboard
 ```
@@ -33,12 +38,28 @@ python -m http.server 5500 --bind 127.0.0.1
 ```
 Open http://127.0.0.1:5500
 
-## Start the database
+## Run the database and backend
+Docker Desktop must be running. Keep `.env` **outside OneDrive**, because it will hold passwords. In PowerShell:
 ```
-cp .env.example .env    # fill in values
-docker compose up -d db
+mkdir $HOME\fpf-private
+copy .env.example $HOME\fpf-private\.env      # then set POSTGRES_PASSWORD in it
+$env:COMPOSE_ENV_FILES = "$HOME\fpf-private\.env"   # needed in every new PowerShell window
+
+docker compose up -d --build api
+docker compose exec api python -m api.create_admin    # first administrator; there is no default account
 ```
-`db/schema.sql` is loaded on the first start.
+Then open http://127.0.0.1:8000/api/docs to try the API (that page needs internet access; the API does not).
+
+- The API applies `db/schema.sql` and `db/migrations/` by itself. Never edit an applied migration; add the
+  next numbered file.
+- Postgres keeps the password from its first start. Changing it in `.env` later does not change it there.
+- `docker compose down` keeps the data. `docker compose down -v` deletes it.
+
+## Test the backend
+```
+docker compose run --rm --build tests
+```
+The tests use their own database (`attendance_test`) and never touch the real one.
 
 ## Connecting the RTSP camera to the dashboard
 
@@ -53,7 +74,7 @@ whatever format the camera config names. `web/js/player.js` handles all of them:
 | simulated | none | – | Default until a camera is connected |
 
 Steps:
-1. Put `CAMERA_RTSP_URL` and `CAMERA_RTSP_SUB_URL` in `.env`.
+1. Put `CAMERA_RTSP_URL` and `CAMERA_RTSP_SUB_URL` in `.env` (the one outside OneDrive).
 2. Check it opens: `python scripts/test_stream.py` (or VLC).
 3. Either run the backend (MJPEG) or start the bridge: `docker compose --profile media up -d media`.
 4. Set `live.playback` in `config/settings.yaml`.

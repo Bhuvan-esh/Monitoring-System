@@ -1,0 +1,6 @@
+# Same line endings on every computer: these files are read inside Linux containers.
+*.sql text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
