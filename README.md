@@ -74,8 +74,13 @@ whatever format the camera config names. `web/js/player.js` handles all of them:
 | simulated | none | – | Default until a camera is connected |
 
 Steps:
-1. Put `CAMERA_RTSP_URL` and `CAMERA_RTSP_SUB_URL` in `.env` (the one outside OneDrive).
-2. Check it opens: `python scripts/test_stream.py` (or VLC).
+1. In the `.env` outside OneDrive, set `CAMERA_SOURCE`, `CAMERA_USERNAME` and `CAMERA_PASSWORD`.
+   The address is usually one of these two. This camera's stream was earlier noted at the first one:
+   - `rtsp://<camera IP>:554/`
+   - `rtsp://<camera IP>:554/cam/realmonitor?channel=1&subtype=0`
+2. On the college network, run `python scripts/test_stream.py`. It needs
+   `python -m pip install opencv-python-headless` once. It names the step that fails, or prints the
+   format, size and frame rate and saves one picture beside `.env`.
 3. Either run the backend (MJPEG) or start the bridge: `docker compose --profile media up -d media`.
 4. Set `live.playback` in `config/settings.yaml`.
 
