@@ -79,6 +79,19 @@ docker compose exec api python -m api.measure_matching    # compares the enrolle
 Photos are checked in memory. The database keeps only the embedding, and no address returns it. If the face
 model changes, enrol the photos again.
 
+## Count gate crossings in a recording
+Shows whether the camera view and the gate line work. It names nobody and stores nothing in the database.
+Save the recording as `fpf-private\gate.mp4`, then in PowerShell (the first run downloads the 11 MB person model):
+```
+$env:COMPOSE_ENV_FILES = "$HOME\fpf-private\.env"
+docker compose run --rm -v "$HOME\fpf-private:/video" vision python -m services.vision.count_crossings /video/gate.mp4 --grid
+docker compose run --rm -v "$HOME\fpf-private:/video" vision python -m services.vision.count_crossings /video/gate.mp4 --line 0.1,0.6 0.9,0.6 --inside 0.5,0.9 --review
+```
+The first command saves `gate-grid.jpg`. Read from it where the line starts and ends **on the ground**, and any point
+inside the college, and put them in the second command. It lists the crossings with their times and saves
+`gate-review.mp4` with the boxes drawn in. To measure errors, write the crossings you count by eye in
+`gate.csv`, one per line (`3:25,IN`), and add `--counted /video/gate.csv`. The last lines show the speed.
+
 ## Connecting the RTSP camera to the dashboard
 
 Browsers cannot play `rtsp://`, so the stream is converted on the server and the dashboard plays
@@ -119,7 +132,7 @@ The MediaMTX setup has not been tried against the real camera yet.
 | Page | Architecture | Shows | Backend call later |
 |---|---|---|---|
 | Overview | – | People in the room, people seen today, entries/exits, uptime, occupancy chart, current session | several below |
-| Live view | §7.1, §12 | Feed with person boxes, track ids, names, light level; entry/exit by frame edge or a drawn door line | `GET /api/live.mjpg`, `PUT /api/settings/movement` |
+| Live view | §7.1, §12 | Feed with person boxes, track ids, names, light level; entry/exit by a drawn gate line | `GET /api/live.mjpg`, `PUT /api/settings/movement` |
 | Attendance log | §12 | First in / last out per person, every IN/OUT event, CSV export | `GET /api/events` |
 | Sessions | §7.5 + §12 | Each lecture, minutes each person was in the room, evidence (best face, events, snapshots) | `GET /api/sessions` |
 | Directory & enrol | §7.3 | Gallery; add a person from uploads or a camera capture, with quality + look-alike checks | `GET/POST /api/people`, `POST /api/camera/snapshot`, `POST /api/enrol/check` |

@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 STRIDES = (8, 16, 32)
-SIZE = 640       # the model looks at a 640 x 640 picture
+SIZE = 640       # the model looks at a 640 x 640 picture; smaller squares are faster
 OVERLAP = 0.4    # two boxes that share more than this are the same face
 
 
@@ -22,11 +22,11 @@ class Face:
         return int(min(self.box[2] - self.box[0], self.box[3] - self.box[1]))
 
 
-def decode(outputs: list[np.ndarray], min_score: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def decode(outputs: list[np.ndarray], min_score: float, size: int = SIZE) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Turn the model's raw output (scores, boxes, landmarks, each for three strides) into faces."""
     scores, boxes, points = [], [], []
     for i, stride in enumerate(STRIDES):
-        cells = SIZE // stride
+        cells = size // stride
         centre = np.stack(np.mgrid[:cells, :cells][::-1], axis=-1).reshape(-1, 2) * stride
         centre = np.repeat(centre, 2, axis=0).astype(np.float32)  # two candidates per cell
         s = outputs[i].reshape(-1)
@@ -55,18 +55,18 @@ def without_duplicates(scores: np.ndarray, boxes: np.ndarray) -> list[int]:
 
 
 class FaceFinder:
-    def __init__(self, session, min_score: float):
-        self.session, self.min_score = session, min_score
+    def __init__(self, session, min_score: float, size: int = SIZE):
+        self.session, self.min_score, self.size = session, min_score, size
 
     def find(self, image) -> list[Face]:
         """Faces in a BGR image, largest first."""
         height, width = image.shape[:2]
-        scale = SIZE / max(height, width)
+        scale = self.size / max(height, width)
         small = cv2.resize(image, (max(1, int(width * scale)), max(1, int(height * scale))))
-        canvas = np.zeros((SIZE, SIZE, 3), np.uint8)
+        canvas = np.zeros((self.size, self.size, 3), np.uint8)
         canvas[:small.shape[0], :small.shape[1]] = small
-        blob = cv2.dnn.blobFromImage(canvas, 1 / 128, (SIZE, SIZE), (127.5, 127.5, 127.5), swapRB=True)
-        scores, boxes, points = decode(self.session.run(None, {self.session.get_inputs()[0].name: blob}), self.min_score)
+        blob = cv2.dnn.blobFromImage(canvas, 1 / 128, (self.size, self.size), (127.5, 127.5, 127.5), swapRB=True)
+        scores, boxes, points = decode(self.session.run(None, {self.session.get_inputs()[0].name: blob}), self.min_score, self.size)
         if not scores.size:
             return []
         faces = [Face(boxes[i] / scale, points[i] / scale, float(scores[i])) for i in without_duplicates(scores, boxes)]

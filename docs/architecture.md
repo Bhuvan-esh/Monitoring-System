@@ -262,20 +262,15 @@ machine). A GPU helps but is not required at one camera and a few fps.
 Only the moments a person **comes in** or **goes out** are recorded, not continuous footage.
 Movement comes from YOLO person boxes + ByteTrack tracks, never from pixel motion.
 
-- **Door visible in the view:** a virtual line/zone drawn over the doorway on the dashboard.
-  Track crosses it inward → IN; outward → OUT.
-- **Door not visible (S's decision): frame-edge approach.** A track that first appears near the
-  frame edge → IN; a track that is last seen near the frame edge and stays gone longer than
-  `exit_grace_s` → OUT. Tracks that start or end in the middle of the frame (someone hidden behind
-  another person, bending down) are re-joined by face/position, not counted as IN/OUT.
-- **Anti-flicker:** a track must last `min_track_frames` before it can raise IN; a short loss
-  does not raise OUT.
-- **Per event:** time, IN/OUT, track id, light level, snapshot (clip optional, pre/post buffer),
-  best face crop → recognised person or unknown. Stored in a `movement_event` table; images/clips
-  on disk.
-- Settings (`edge_margin_px`, `exit_grace_s`, `min_track_frames`) go in `config/settings.yaml`.
+- **Gate line:** an administrator draws a line on the ground across the gate. Someone whose feet were clearly on
+  one side and then clearly on the other has crossed it, IN or OUT. Swaying on the line, turning back or walking
+  around its end does not count. This replaced the earlier frame-edge idea (docs/build-specification.md, 5.2).
+- **Per event:** time, direction, track id, light level, a picture cropped to the person with other faces hidden,
+  and the best three faces of that person as embeddings for the backend.
+- Settings are under `track` and `movement` in `config/settings.yaml`. The line itself is stored in the database.
 
-Status: design only, not built yet.
+Status: works on recordings with `python -m services.vision.count_crossings` (README). Not yet measured on the real
+gate. Events are stored from Phase 4 on.
 
 ## 13. Left open
 

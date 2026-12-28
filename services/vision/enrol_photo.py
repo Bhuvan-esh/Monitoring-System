@@ -16,12 +16,8 @@ from .light import light_level  # noqa: E402
 
 
 def load(settings: dict) -> tuple[FaceFinder, Embedder]:
-    import onnxruntime
     paths = models.ensure()
-
-    def session(name):
-        return onnxruntime.InferenceSession(str(paths[name]), providers=["CPUExecutionProvider"])
-    return FaceFinder(session("det_10g.onnx"), settings["faces"]["min_detection_score"]), Embedder(session("w600k_r50.onnx"))
+    return FaceFinder(models.open_model(paths["det_10g.onnx"]), settings["faces"]["min_detection_score"]), Embedder(models.open_model(paths["w600k_r50.onnx"]))
 
 
 def read_photo(photo: bytes):

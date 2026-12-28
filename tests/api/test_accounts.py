@@ -89,6 +89,7 @@ ROUTES = [
     ("GET", "/users", 3), ("POST", "/users", 3), ("PATCH", "/users/1", 3), ("POST", "/users/1/password", 3),
     ("POST", "/people", 3), ("PATCH", "/people/1", 3), ("PUT", "/schedule", 3),
     ("POST", "/people/1/faces", 3), ("DELETE", "/people/1/faces", 3), ("POST", "/enrol/check", 3),
+    ("GET", "/settings", 1), ("PUT", "/settings/movement", 3),
 ]
 
 
@@ -110,7 +111,7 @@ def test_the_route_list_above_is_complete():
     found = {(m.upper(), p) for p, methods in paths.items() for m in methods}
     listed = {(m, "/api" + p.replace("/users/1", "/users/{user_id}").replace("/people/1", "/people/{person_id}")
                .replace("/permissions/1", "/permissions/{permission_id}")) for m, p, _ in ROUTES}
-    assert found - listed == {("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("GET", "/api/health")}
+    assert found - listed == {("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("GET", "/api/health"), ("GET", "/internal/config")}
 
 
 def test_accounts_are_created_changed_and_deactivated(admin, conn):

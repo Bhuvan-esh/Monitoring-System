@@ -27,9 +27,13 @@ light:                      # stage 2, mean brightness 0-255
   contrast_min: 18
 
 detect:                     # stage 3
-  model: ultralytics-yolo   # size TBD (CPU only on S's laptop)
+  model: yolo11n            # the small model; change it only after measuring speed
   person_conf: 0.45
   person_conf_dim: 0.35
+  person_conf_low: 0.10     # a weaker detection may only continue a person already being followed
+
+track:                      # stage 4, ByteTrack
+  lost_after_s: 2.0         # a person unseen for longer gets a new track
 
 faces:                      # stages 5-9, InsightFace buffalo_l (non-commercial licence)
   detector: scrfd_det_10g
@@ -38,7 +42,6 @@ faces:                      # stages 5-9, InsightFace buffalo_l (non-commercial 
   min_face_px_dim: 80
   min_sharpness: 80
   min_sharpness_dim: 50
-  select_window_s: 60       # best crop per track per window
   min_detection_score: 0.5
   enrol_min_face_px: 112    # enrolment photos must be better than gate pictures
   match_threshold: 0.42     # cosine similarity; below -> no name
@@ -47,9 +50,12 @@ faces:                      # stages 5-9, InsightFace buffalo_l (non-commercial 
   same_person_min: 0.30     # a new photo less like the person's other photos than this is refused
   max_templates: 10         # photos kept per person
 
-movement:                   # §12 entry / exit
-  mode: frame_edge          # frame_edge | door_line (door in view is still an open question)
-  door_line: null           # {x1, y1, x2, y2, inward: 1|-1} in main-stream pixels, drawn on the dashboard
-  edge_margin_px: 40
-  exit_grace_s: 20
-  min_track_frames: 8
+movement:                   # stage 7, crossing the gate line
+  mode: door_line
+  door_line: null           # {x1, y1, x2, y2, inward: 1|-1}, as fractions of the picture (0 to 1). Set by an
+                            # administrator with PUT /api/settings/movement. No line, no crossings.
+  clear_of_line: 0.15       # the feet must be this far past the line, in body heights ...
+  clear_frames: 2           # ... in this many analysed frames in a row, on both sides
+  faces_before_s: 5.0       # faces seen this long before the crossing are used
+  faces_after_s: 2.0        # and this long after it
+  faces_kept: 3
