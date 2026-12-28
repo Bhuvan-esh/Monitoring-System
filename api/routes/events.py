@@ -18,6 +18,9 @@ select e.id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id
        e.counts, e.snapshot_path
 from movement_event e left join person p on p.id = e.person_id
 """
+# People who are not registered are only counted (/stats), never listed (spec 5.4 and 12.2).
+LISTED = "(e.person_id is not null or e.identity_result <> 'not_registered')"
+FILES = {"snapshot": "snapshot_path", "face": "crop_path"}
 SESSION = """
 select s.id, s.person_id, p.name as person_name, p.faculty_id, s.check_in_at, s.check_out_at, s.status
 from movement_session s join person p on p.id = s.person_id
@@ -49,22 +52,48 @@ def list_events(user: Viewer, day: str | None = None, person_id: int | None = No
     start, end = _day(day)
     with db.transaction() as conn:
         rows = conn.execute(
-            EVENT + "where (%(a)s::timestamptz is null or e.ts >= %(a)s) and (%(b)s::timestamptz is null or e.ts < %(b)s)"
+            EVENT + f"where {LISTED} and (%(a)s::timestamptz is null or e.ts >= %(a)s) and (%(b)s::timestamptz is null or e.ts < %(b)s)"
             " and (%(p)s::bigint is null or e.person_id = %(p)s) and (%(s)s::text is null or e.verification_status = %(s)s)"
             " order by e.ts desc, e.id desc limit %(l)s offset %(o)s",
             {"a": start, "b": end, "p": person_id, "s": status, "l": limit, "o": offset}).fetchall()
     return [_shown(r, user) for r in rows]
 
 
+@router.get("/sightings")
+def list_sightings(user: Viewer, day: str | None = None, limit: Annotated[int, Query(ge=1, le=2000)] = 500):
+    """What face recognition found at each crossing. `face` is the address of the best face picture, or null."""
+    start, end = _day(day)
+    with db.transaction() as conn:
+        rows = conn.execute(
+            "select e.id as event_id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, e.score, e.light,"
+            " e.identity_result, e.verification_status, e.crop_path from movement_event e left join person p on p.id = e.person_id"
+            f" where {LISTED} and e.verification_status <> 'rejected' and (%(a)s::timestamptz is null or e.ts >= %(a)s)"
+            " and (%(b)s::timestamptz is null or e.ts < %(b)s) order by e.ts desc, e.id desc limit %(l)s",
+            {"a": start, "b": end, "l": limit}).fetchall()
+    for r in rows:
+        may = r["person_id"] is not None or ROLES[user["role"]] >= ROLES["approver"]
+        r["face"] = f"/api/events/{r['event_id']}/face" if r.pop("crop_path") and may else None
+    return rows
+
+
 @router.get("/events/{event_id}/snapshot")
 def snapshot(event_id: int, user: Viewer):
+    return _picture(event_id, user, "snapshot")
+
+
+@router.get("/events/{event_id}/face")
+def face(event_id: int, user: Viewer):
+    return _picture(event_id, user, "face")
+
+
+def _picture(event_id: int, user: dict, which: str) -> FileResponse:
     with db.transaction() as conn:
-        event = conn.execute("select person_id, snapshot_path from movement_event where id = %s", (event_id,)).fetchone()
+        event = conn.execute(f"select person_id, {FILES[which]} as path from movement_event where id = %s", (event_id,)).fetchone()
     if event and event["person_id"] is None and ROLES[user["role"]] < ROLES["approver"]:
         raise HTTPException(403, "This needs the approver role")
-    if not event or not event["snapshot_path"] or not (images.folder() / event["snapshot_path"]).is_file():
+    if not event or not event["path"] or not (images.folder() / event["path"]).is_file():
         raise HTTPException(404, "There is no picture for this event")
-    return FileResponse(images.folder() / event["snapshot_path"], media_type="image/jpeg",
+    return FileResponse(images.folder() / event["path"], media_type="image/jpeg",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 

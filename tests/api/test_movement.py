@@ -160,13 +160,13 @@ def test_a_late_approval_changes_the_type_and_closes_the_alert(gate, conn):
 def test_pictures_follow_the_result(gate, conn, sign_in):
     known, unsure = gate("8:45", "IN"), gate("9:00", "IN", near(ASHA, 0.36))
     nobody, stranger = gate("9:10", "IN", None), gate("9:20", "IN", direction())
-    results = [e["identity_result"] for e in events(gate)]
+    results = [r["identity_result"] for r in conn.execute("select identity_result from movement_event order by id")]
     assert results == ["matched", "low_confidence", "no_usable_face", "not_registered"]
     assert pictures(gate) == ["face.jpg", "face.jpg", "snapshot.jpg", "snapshot.jpg", "snapshot.jpg"]
-    assert [e["verification_status"] for e in events(gate)] == ["auto", "needs_review", "needs_review", "auto"]
-    assert [e["snapshot"] is not None for e in events(gate)] == [True, True, True, False]
+    assert [e["verification_status"] for e in events(gate)] == ["auto", "needs_review", "needs_review"]      # a stranger is only counted
+    assert [e["snapshot"] is not None for e in events(gate)] == [True, True, True]
     viewer = sign_in("viewer")
-    assert [e["snapshot"] is not None for e in reversed(viewer.get("/api/events").json())] == [True, False, False, False]
+    assert [e["snapshot"] is not None for e in reversed(viewer.get("/api/events").json())] == [True, False, False]
     assert [viewer.get(f"/api/events/{i}/snapshot").status_code for i in (known, unsure, nobody)] == [200, 403, 403]
     assert gate.admin.get(f"/api/events/{unsure}/snapshot").headers["cache-control"] == "no-store"
     assert gate.admin.get(f"/api/events/{stranger}/snapshot").status_code == 404

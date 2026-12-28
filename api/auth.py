@@ -58,15 +58,18 @@ def start_session(conn, user_id: int) -> str:
     return token
 
 
+def user_of(token: str | None) -> dict | None:
+    """Whose sign-in this is. Read from the database every time, so a role change or deactivation applies at once."""
+    if not token:
+        return None
+    with db.transaction() as conn:
+        return conn.execute(
+            "select u.id, u.username, u.role from user_session s join admin_user u on u.id = s.admin_user_id"
+            " where s.token_hash = %s and s.expires_at > now() and u.active", (token_hash(token),)).fetchone()
+
+
 def current_user(request: Request) -> dict:
-    """The signed-in user. Read from the database every time, so a role change or deactivation applies at once."""
-    token = request.cookies.get(COOKIE)
-    user = None
-    if token:
-        with db.transaction() as conn:
-            user = conn.execute(
-                "select u.id, u.username, u.role from user_session s join admin_user u on u.id = s.admin_user_id"
-                " where s.token_hash = %s and s.expires_at > now() and u.active", (token_hash(token),)).fetchone()
+    user = user_of(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(401, "Sign in first")
     return user

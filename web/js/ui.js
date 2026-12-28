@@ -16,6 +16,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>',
   sun: '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>',
   external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 
@@ -28,13 +29,80 @@ const ui = {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   },
 
+  // ---------- time, always the college's, whatever this computer is set to ----------
+  zone: 'Asia/Kolkata', // replaced by the college's setting after sign-in
+
   time(ts) {
-    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: ui.zone });
   },
+  date(ts, options = { day: 'numeric', month: 'short' }) {
+    return new Date(ts).toLocaleDateString([], { ...options, timeZone: ui.zone });
+  },
+  // Date and time; the date is left out when it is today.
+  when(ts) {
+    return ui.dayOf(ts) === ui.dayOf(Date.now()) ? ui.time(ts) : `${ui.date(ts)}, ${ui.time(ts)}`;
+  },
+  // 2027-01-31, the college day of a moment
+  dayOf(ts) {
+    return new Date(ts).toLocaleDateString('en-CA', { timeZone: ui.zone });
+  },
+  // 2027-01-31T09:00, as a date-and-time field shows it
+  toField(ts) {
+    return new Date(ts).toLocaleString('sv-SE', { timeZone: ui.zone }).slice(0, 16).replace(' ', 'T');
+  },
+  // The moment at which the college's clocks show this date and time.
+  fromField(text) {
+    const wall = Date.parse(text + 'Z');
+    const shown = (t) => Date.parse(new Date(t).toLocaleString('sv-SE', { timeZone: ui.zone }).replace(' ', 'T') + 'Z');
+    let t = wall;
+    for (let i = 0; i < 2; i++) t += wall - shown(t);
+    return new Date(t);
+  },
+  // Working hours and breaks of one college day, or null when no schedule was entered.
+  hours(schedule, day) {
+    const usual = schedule.days.find((d) => d.day_of_week === (new Date(day + 'T00:00Z').getUTCDay() + 6) % 7);
+    const special = schedule.special_days.find((d) => d.day === day);
+    const today = special || usual;
+    if (!today) return null;
+    const at = (clock) => ui.fromField(`${day}T${clock.slice(0, 5)}`).getTime();
+    return {
+      working: today.is_working_day, note: special?.note || (special ? 'Special day' : ''),
+      start: today.start && at(today.start), end: today.end && at(today.end),
+      breaks: today.is_working_day ? (special && schedule.special_day_breaks === 'none' ? [] : usual?.breaks || []).map((b) => [at(b.start), at(b.end)]) : [],
+    };
+  },
+  duration(ms) {
+    const m = Math.max(0, Math.round(ms / 60000));
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  },
+
+  // ---------- keeping a page up to date ----------
+  // Runs `load` now and then every few seconds while the page is open and visible, and calls `draw` when
+  // something changed. Returns [first run, stop].
+  live(load, draw, every = 4000) {
+    let stopped = false, timer = null, before = null;
+    const run = async (first) => {
+      if (stopped) return;
+      try {
+        if (first || !document.hidden) {
+          const data = await load();
+          ui.connection(true);
+          const now = JSON.stringify(data);
+          if (!stopped && now !== before) { before = now; draw(data, first); }
+        }
+      } catch (err) {
+        if (first) throw err;
+        ui.connection(err.status !== 0);
+      }
+      if (!stopped) { clearTimeout(timer); timer = setTimeout(run, every); }
+    };
+    return [run(true), () => { stopped = true; clearTimeout(timer); }, () => run(false)];
+  },
+  connection(ok) { document.getElementById('offline-pill').classList.toggle('hidden', ok); },
 
   initials(name) {
     if (!name) return '?';
-    return name.replace(/^Prof\.\s*/, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+    return name.replace(/^(Prof|Dr|Mr|Mrs|Ms)\.?\s+/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   },
 
   hue(name) {
@@ -52,29 +120,47 @@ const ui = {
       style="background:hsl(${h} 45% 93%);color:hsl(${h} 45% 32%)">${ui.esc(ui.initials(name))}</span>`;
   },
 
-  // Placeholder for a face crop until real crops come from data/crops/.
-  crop(name, light) {
-    const h = name ? ui.hue(name) : 30;
-    const s = name ? 30 : 5;
-    const dim = light === 'DIM' ? 0.82 : 1;
+  // The face picture kept for a crossing, or initials when there is none or this user may not see it.
+  crop(name, address) {
+    const h = name ? ui.hue(name) : 30, sat = name ? 30 : 5;
     return `<div class="aspect-[4/3] rounded-lg grid place-items-center relative overflow-hidden"
-      style="background:linear-gradient(180deg, hsl(${h} ${s}% ${92 * dim}%), hsl(${h} ${s}% ${84 * dim}%))">
-      <div class="absolute bottom-0 w-1/2 h-[38%] rounded-t-full" style="background:hsl(${h} ${s}% ${72 * dim}%)"></div>
-      <div class="absolute top-[22%] h-[30%] aspect-square rounded-full" style="background:hsl(${h} ${s}% ${76 * dim}%)"></div>
-      <span class="absolute top-2 left-2 text-[10px] font-medium px-1.5 py-0.5 rounded bg-white/80 text-stone-600">${ui.esc(ui.initials(name))}</span>
+      style="background:linear-gradient(180deg, hsl(${h} ${sat}% 92%), hsl(${h} ${sat}% 84%))">
+      ${address ? `<img src="${ui.esc(address)}" alt="" loading="lazy" class="h-full w-full object-contain" />`
+        : `<span class="text-lg font-semibold" style="color:hsl(${h} ${sat}% 40%)">${ui.esc(ui.initials(name))}</span>`}
     </div>`;
   },
 
   lightBadge(level) {
     const map = { BRIGHT: 'pill-amber', DIM: 'pill-blue', DARK: 'pill-indigo' };
     const text = { BRIGHT: 'Bright', DIM: 'Dim', DARK: 'Dark' };
-    return `<span class="pill ${map[level] || 'pill-gray'}">${text[level] || level}</span>`;
+    return level ? `<span class="pill ${map[level] || 'pill-gray'}">${text[level] || ui.esc(level)}</span>` : '<span class="text-stone-300">—</span>';
   },
 
   dirBadge(dir) {
     return dir === 'IN'
       ? `<span class="pill pill-green">${ui.icon('arrowIn', 'h-3 w-3')} Entry</span>`
       : `<span class="pill pill-gray">${ui.icon('arrowOut', 'h-3 w-3')} Exit</span>`;
+  },
+
+  // The six event types. An exit in restricted hours is something to look at, not misconduct, so it is not red.
+  TYPES: {
+    CHECK_IN: ['Check-in', 'pill-green', 'arrowIn'], CHECK_OUT: ['Check-out', 'pill-gray', 'arrowOut'],
+    BREAK_EXIT: ['Break exit', 'pill-blue', 'arrowOut'], BREAK_RETURN: ['Break return', 'pill-blue', 'arrowIn'],
+    RESTRICTED_EXIT: ['Restricted-hours exit', 'pill-amber', 'arrowOut'], AUTHORISED_EXIT: ['Authorised exit', 'pill-violet', 'arrowOut'],
+  },
+  typeBadge(e) {
+    const [text, cls, icon] = ui.TYPES[e.event_type] || [];
+    return text ? `<span class="pill ${cls}">${ui.icon(icon, 'h-3 w-3')} ${text}</span>` : ui.dirBadge(e.direction);
+  },
+  RESULTS: {
+    matched: 'Recognised', low_confidence: 'Uncertain match', no_usable_face: 'Face not visible', not_registered: 'Not registered',
+  },
+  reviewPill(status) {
+    const [text, cls] = {
+      auto: ['Recorded', 'pill-gray'], needs_review: ['Needs review', 'pill-amber'], confirmed: ['Confirmed', 'pill-green'],
+      corrected: ['Corrected', 'pill-blue'], rejected: ['Rejected', 'pill-red'],
+    }[status] || [status, 'pill-gray'];
+    return `<span class="pill ${cls}">${ui.esc(text)}</span>`;
   },
 
   // Confidence as a short bar + number (reads better for non-technical viewers than a raw score).
@@ -88,7 +174,8 @@ const ui = {
   },
 
   delta(value, goodWhenUp = true, suffix = '') {
-    if (value == null) return '';
+    if (value == null || Number.isNaN(value)) return '';
+    if (value === 0) return '<span class="pill pill-gray">Same</span>';
     const up = value >= 0;
     const good = up === goodWhenUp;
     return `<span class="pill ${good ? 'pill-green' : 'pill-red'}">${up ? '▲' : '▼'} ${Math.abs(value)}${suffix}</span>`;
@@ -107,62 +194,82 @@ const ui = {
     </div>`;
   },
 
-  // Per-person entry/exit summary for today, used by Overview and Attendance log.
-  // Only records times (architecture §12): no present/absent or late rules.
-  attendance(events, people) {
-    return people.map((p) => {
-      const evs = events.filter((e) => e.person_id === p.id).sort((a, b) => a.ts.localeCompare(b.ts));
+  // One row per person for one day. The state comes from the backend's sessions; nothing is worked out twice.
+  // It records times only: no present, absent or late.
+  attendance(events, sessions, people) {
+    const valid = events.filter((e) => e.verification_status !== 'rejected');
+    return people.filter((p) => p.active || valid.some((e) => e.person_id === p.id)).map((p) => {
+      const evs = valid.filter((e) => e.person_id === p.id).sort((a, b) => a.ts.localeCompare(b.ts));
       const ins = evs.filter((e) => e.direction === 'IN');
       const outs = evs.filter((e) => e.direction === 'OUT');
-      const last = evs[evs.length - 1];
+      const last = sessions.filter((s) => s.person_id === p.id).sort((a, b) => a.check_in_at.localeCompare(b.check_in_at)).pop();
       return {
-        p, entries: ins.length, firstIn: ins[0]?.ts, lastOut: outs[outs.length - 1]?.ts,
-        inside: last ? last.direction === 'IN' : false,
-        seen: evs.length > 0,
+        p, entries: ins.length, exits: outs.length, firstIn: ins[0]?.ts, lastOut: outs[outs.length - 1]?.ts,
+        state: last?.status || (evs.length ? 'closed' : 'none'), seen: evs.length > 0,
       };
     });
   },
-
-  // Time ranges a person was in the room, built from their IN/OUT events.
-  intervals(events, personId) {
-    const evs = events.filter((e) => e.person_id === personId).sort((a, b) => a.ts.localeCompare(b.ts));
-    const out = [];
-    let open = null;
-    for (const e of evs) {
-      const t = new Date(e.ts).getTime();
-      if (e.direction === 'IN' && open == null) open = t;
-      if (e.direction === 'OUT' && open != null) { out.push([open, t]); open = null; }
-    }
-    if (open != null) out.push([open, Date.now()]);
-    return out;
-  },
-
-  // For one session: when each person was in the room during it, plus the evidence behind it.
-  sessionSummary(session, events, people, sightings) {
-    const s0 = new Date(session.starts_at).getTime();
-    const s1 = Math.min(new Date(session.ends_at).getTime(), Date.now());
-    const inWin = (ts) => { const t = new Date(ts).getTime(); return t >= s0 && t <= s1; };
-    return people.map((p) => {
-      const parts = ui.intervals(events, p.id)
-        .map(([a, b]) => [Math.max(a, s0), Math.min(b, s1)])
-        .filter(([a, b]) => b > a);
-      const minutes = Math.round(parts.reduce((m, [a, b]) => m + (b - a), 0) / 60000);
-      const evs = events.filter((e) => e.person_id === p.id && inWin(e.ts));
-      const sig = sightings.filter((x) => x.person_id === p.id && inWin(x.ts));
-      const best = sig.reduce((b, x) => (!b || x.score > b.score ? x : b), null);
-      return {
-        p, minutes, parts, events: evs, sightings: sig, best,
-        firstIn: parts[0]?.[0], lastOut: parts.length ? parts[parts.length - 1][1] : null,
-        seen: parts.length > 0,
-      };
-    });
-  },
-
   statusPill(r) {
-    if (!r.seen) return '<span class="pill pill-gray">Not seen</span>';
-    return r.inside
-      ? '<span class="pill pill-green"><span class="dot"></span>In room</span>'
-      : '<span class="pill pill-gray">Left</span>';
+    const [text, cls] = {
+      open: ['<span class="dot"></span>Inside', 'pill-green'], on_break: ['On break', 'pill-blue'], closed: ['Outside', 'pill-gray'],
+      needs_review: ['No exit recorded', 'pill-amber'], none: ['Not seen', 'pill-gray'],
+    }[r.state];
+    return `<span class="pill ${cls}">${text}</span>`;
+  },
+
+  // ---------- dialogs ----------
+  // Shows `html` in a dialog. `ready(el, close)` connects its buttons. Anything with data-close closes it.
+  dialog(title, html, ready = () => {}, wide = false) {
+    const el = document.createElement('dialog');
+    el.className = `sheet${wide ? ' wide' : ''}`;
+    el.setAttribute('aria-label', title);
+    el.innerHTML = `<div class="card-head sticky top-0 bg-white z-10"><div class="card-title">${ui.esc(title)}</div>
+      <button type="button" data-close class="text-stone-400 hover:text-stone-700 px-1" aria-label="Close">✕</button></div>
+      <div class="p-5">${html}</div>`;
+    document.body.append(el);
+    const close = () => el.close();
+    el.addEventListener('close', () => el.remove());
+    el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
+    ready(el, close);
+    el.showModal();
+    return close;
+  },
+  // Runs `work` once, with the button switched off meanwhile, and writes what went wrong into `out`.
+  async attempt(button, out, work) {
+    button.disabled = true;
+    out.innerHTML = '';
+    try { await work(); } catch (err) {
+      out.innerHTML = `<span class="text-sm text-red-700">${ui.esc(err.message)}</span>`;
+    } finally { button.disabled = false; }
+  },
+  confirm(title, text, action, work, danger = false) {
+    ui.dialog(title, `<p class="text-sm text-stone-600">${text}</p><div id="c-msg" class="mt-3"></div>
+      <div class="mt-5 flex justify-end gap-2"><button type="button" data-close class="btn btn-secondary">Cancel</button>
+      <button type="button" id="c-yes" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${ui.esc(action)}</button></div>`, (el, close) => {
+      const yes = el.querySelector('#c-yes');
+      yes.addEventListener('click', () => ui.attempt(yes, el.querySelector('#c-msg'), async () => { await work(); close(); }));
+    });
+  },
+  // A segmented control: [[value, text], ...]
+  seg(id, options, chosen) {
+    return `<div class="seg" id="${id}">${options.map(([v, t]) =>
+      `<button type="button" data-v="${ui.esc(v)}" class="${v === chosen ? 'active' : ''}">${ui.esc(t)}</button>`).join('')}</div>`;
+  },
+  onSeg(root, id, changed) {
+    const buttons = root.querySelectorAll(`#${id} button`);
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      buttons.forEach((x) => x.classList.toggle('active', x === b));
+      changed(b.dataset.v);
+    }));
+  },
+  download(name, rows) {
+    // A cell that starts like a formula would be run by Excel.
+    const cell = (v) => `"${String(v ?? '').replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
 
   empty(msg) {

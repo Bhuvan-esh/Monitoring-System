@@ -160,7 +160,7 @@ def main() -> int:
     options = argparse.ArgumentParser(description="Show the camera from .env on the dashboard")
     options.add_argument("--env", type=Path, default=default_env_file(), help="the .env file (default: %(default)s)")
     options.add_argument("--port", type=int, default=8890)
-    options.add_argument("--dashboard-port", type=int, default=5500)
+    options.add_argument("--dashboard-port", type=int, default=8000)
     args = options.parse_args()
     try:
         source = load_source(args.env)

@@ -1,34 +1,125 @@
-// Data layer. Every page gets its data from here, never from MOCK directly.
-// When the FastAPI backend is ready, set API_BASE and each call switches to fetch().
-const API_BASE = null; // e.g. 'http://127.0.0.1:8000/api'
+// Data layer. Every page gets its data from here; no other file names a backend address.
+// The dashboard and the API have the same address, so the sign-in cookie is sent by itself.
+const API_BASE = '/api';
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; } // status 0: no answer at all
+}
 
 const api = (() => {
-  const useMock = !API_BASE;
-  const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 120));
-  const get = async (path) => {
-    const res = await fetch(API_BASE + path);
-    if (!res.ok) throw new Error(`${res.status} ${path}`);
-    return res.json();
+  const ROLES = { viewer: 1, approver: 2, admin: 3 };
+
+  // FastAPI gives either a sentence or a list of problems with fields.
+  const reason = (body, status) => {
+    if (typeof body?.detail === 'string') return body.detail;
+    if (Array.isArray(body?.detail)) {
+      return body.detail.map((d) => {
+        const field = [...(d.loc || [])].reverse().find((x) => typeof x === 'string' && x !== 'body');
+        return field ? `${field.replace(/_/g, ' ')}: ${d.msg}` : d.msg;
+      }).join('. ');
+    }
+    return `The server answered with error ${status}.`;
+  };
+
+  async function send(method, path, body) {
+    const init = { method, cache: 'no-store', headers: {} };
+    if (body instanceof FormData) init.body = body;
+    else if (body !== undefined) { init.body = JSON.stringify(body); init.headers['Content-Type'] = 'application/json'; }
+    let res;
+    try { res = await fetch(API_BASE + path, init); } catch { throw new ApiError(0, 'The server does not answer.'); }
+    if (res.ok) return res;
+    let answer = null;
+    try { answer = await res.json(); } catch { /* not JSON */ }
+    if (res.status === 401 && path !== '/auth/login') api.onSignedOut();
+    throw new ApiError(res.status, reason(answer, res.status));
+  }
+  const call = async (method, path, body) => {
+    const res = await send(method, path, body);
+    return res.status === 204 ? null : res.json();
+  };
+  const get = (path, query = {}) => {
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+    return call('GET', path + (q.size ? `?${q}` : ''));
+  };
+  // The API gives at most `size` rows at a time. A page must never silently leave rows out.
+  const all = async (path, query, size) => {
+    const rows = [];
+    for (;;) {
+      const part = await get(path, { ...query, limit: size, offset: rows.length });
+      rows.push(...part);
+      if (part.length < size) return rows;
+    }
   };
 
   return {
-    isMock: useMock,
+    // ---------- sign-in ----------
+    user: null, // { username, role }
+    onSignedOut: () => {},
+    can: (role) => !!api.user && ROLES[api.user.role] >= ROLES[role],
+    me: async () => (api.user = await get('/auth/me')),
+    login: async (username, password) => (api.user = await call('POST', '/auth/login', { username, password })),
+    logout: () => call('POST', '/auth/logout'),
+    changePassword: (current_password, new_password) => call('POST', '/auth/password', { current_password, new_password }),
 
-    // ---------- cameras and live streams ----------
-    // Each camera says how the browser should play it (see js/player.js). A stream override,
-    // saved on the Cameras page, lets you point the dashboard at a stream bridge (MediaMTX,
-    // go2rtc, ...) before the FastAPI backend exists.
+    // ---------- figures and settings ----------
+    today: () => get('/stats/today'),
+    yesterday: () => get('/stats/yesterday'),
+    settings: () => get('/settings'),
+    saveMovement: (door_line) => call('PUT', '/settings/movement', { mode: 'door_line', door_line }),
+    schedule: () => get('/schedule'),
+    saveSchedule: (days, special_days) => call('PUT', '/schedule', { days, special_days }),
+
+    // ---------- movement ----------
+    events: (query = { day: 'today' }) => all('/events', query, 2000),
+    // One event, found through its day, because an alert names only its number and time.
+    event: async (id, ts) => (await api.events({ day: ui.dayOf(ts) })).find((e) => e.id === id),
+    review: (id, decision) => call('POST', `/events/${id}/review`, decision),
+    sessions: (query = { day: 'today' }) => all('/movement-sessions', query, 2000),
+    sightings: (day = 'today') => get('/sightings', { day, limit: 2000 }),
+
+    // ---------- alerts and permissions ----------
+    alerts: (query) => all('/alerts', query, 500),
+    recentAlerts: () => get('/alerts', { limit: 200 }),
+    resolveAlert: (id, status, note) => call('POST', `/alerts/${id}/resolve`, { status, note: note || null }),
+    permissions: () => all('/permissions', {}, 500),
+    addPermission: (permission) => call('POST', '/permissions', permission),
+    decidePermission: (id, decision, note) => call('POST', `/permissions/${id}/decision`, { decision, note: note || null }),
+
+    // ---------- people and faces ----------
+    people: () => get('/people'),
+    addPerson: (person) => call('POST', '/people', person),
+    changePerson: (id, changes) => call('PATCH', `/people/${id}`, changes),
+    addFaces(id, photos, source) {
+      const form = new FormData();
+      photos.forEach((f) => form.append('photos', f));
+      form.append('source', source);
+      return call('POST', `/people/${id}/faces`, form);
+    },
+    deleteFaces: (id) => call('DELETE', `/people/${id}/faces`),
+    checkPhoto(file, personId) {
+      const form = new FormData();
+      form.append('photo', file);
+      if (personId) form.append('person_id', personId);
+      return call('POST', '/enrol/check', form);
+    },
+    captureFrame: async () => (await send('POST', '/camera/snapshot')).blob(),
+
+    // ---------- accounts ----------
+    users: () => get('/users'),
+    addUser: (user) => call('POST', '/users', user),
+    changeUser: (id, changes) => call('PATCH', `/users/${id}`, changes),
+    setUserPassword: (id, password) => call('POST', `/users/${id}/password`, { password }),
+
+    // ---------- camera and live stream ----------
+    // Each camera says how the browser should play it (see js/player.js). An administrator can point this browser
+    // at another stream, saved on the Cameras page, for example while trying a stream bridge.
     async cameras() {
-      const list = useMock ? await delay(MOCK.cameras) : await get('/cameras');
+      const list = await get('/cameras');
       const override = api.streamOverride();
-      if (override && list[0]) {
-        list[0].stream = override;
-        list[0].tracks_ws = override.tracks_ws || list[0].tracks_ws || null;
-        list[0].overridden = true;
-      }
+      if (override && list[0]) Object.assign(list[0], { stream: override, tracks_ws: null, overridden: true });
       return list;
     },
-    async camera() { return (await api.cameras())[0]; },
+    camera: async () => (await api.cameras())[0],
     streamOverride() {
       try { return JSON.parse(localStorage.getItem('stream_override') || 'null'); } catch { return null; }
     },
@@ -36,72 +127,7 @@ const api = (() => {
       if (source) localStorage.setItem('stream_override', JSON.stringify(source));
       else localStorage.removeItem('stream_override');
     },
-    // Server-side check: can the backend open the camera's RTSP stream?
-    async testCamera(id) {
-      if (useMock) return { ok: false, reason: 'No backend yet. The backend reads CAMERA_RTSP_URL from .env and tests it.' };
-      const res = await fetch(`${API_BASE}/cameras/${id}/test`, { method: 'POST' });
-      if (!res.ok) throw new Error(`${res.status} /cameras/${id}/test`);
-      return res.json(); // { ok, reason?, width?, height?, fps?, codec? }
-    },
-
-    health: () => (useMock ? delay(MOCK.health) : get('/camera/health?minutes=180')),
-    events: () => (useMock ? delay(MOCK.events) : get('/events?day=today')),
-    sightings: () => (useMock ? delay(MOCK.sightings) : get('/sightings?day=today')),
-    people: () => (useMock ? delay(MOCK.people) : get('/people')),
-    settings: () => (useMock ? delay(MOCK.settings) : get('/settings')),
-    sessions: () => (useMock ? delay(MOCK.sessions) : get('/sessions?day=today')),
-    // The session running now, else the most recent one.
-    async session() {
-      const list = await api.sessions();
-      const now = Date.now();
-      return list.find((s) => new Date(s.starts_at) <= now && now <= new Date(s.ends_at))
-        || list.filter((s) => new Date(s.starts_at) <= now).pop() || list[0];
-    },
-    yesterday: () => (useMock ? delay(MOCK.yesterday) : get('/stats/yesterday')),
-
-    // Entry/exit mode and door line (architecture §12). Saved to settings by the backend.
-    async saveMovement(movement) {
-      if (useMock) { Object.assign(MOCK.settings.movement, movement); return delay(MOCK.settings.movement); }
-      const res = await fetch(API_BASE + '/settings/movement', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(movement),
-      });
-      if (!res.ok) throw new Error(`${res.status} /settings/movement`);
-      return res.json();
-    },
-
-    // Enrolment helpers (architecture §7 step 3).
-    async captureFrame() {
-      if (useMock) return null; // no camera yet
-      const res = await fetch(API_BASE + '/camera/snapshot', { method: 'POST' });
-      if (!res.ok) throw new Error(`${res.status} /camera/snapshot`);
-      return res.blob();
-    },
-    async checkPhoto(file) {
-      if (useMock) return null; // quality + look-alike checks run on the server
-      const form = new FormData();
-      form.append('photo', file);
-      const res = await fetch(API_BASE + '/enrol/check', { method: 'POST', body: form });
-      if (!res.ok) throw new Error(`${res.status} /enrol/check`);
-      return res.json(); // { face_found, face_px, sharpness, lookalike: {name, score} | null }
-    },
-
-    async addPerson(person, photos) {
-      if (useMock) {
-        const p = {
-          ...person,
-          id: Math.max(...MOCK.people.map((x) => x.id)) + 1,
-          templates: photos.length,
-          enrolled_at: new Date().toISOString(),
-        };
-        MOCK.people.push(p);
-        return delay(p);
-      }
-      const form = new FormData();
-      Object.entries(person).forEach(([k, v]) => form.append(k, v));
-      photos.forEach((f) => form.append('photos', f));
-      const res = await fetch(API_BASE + '/people', { method: 'POST', body: form });
-      if (!res.ok) throw new Error(`${res.status} /people`);
-      return res.json();
-    },
+    testCamera: (id) => call('POST', `/cameras/${id}/test`),
+    health: (minutes = 180) => get('/camera/health', { minutes }),
   };
 })();

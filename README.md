@@ -17,32 +17,22 @@ attendance-prototype/
 │   ├── capture/              [1] RTSP → frames, camera health
 │   ├── vision/               [2]-[10] light, YOLO people, tracking, faces, embed, match, entry/exit
 │   └── marking/              [11] IN/OUT log per day and session (after each session)
-├── api/                      FastAPI: sign-in, accounts, faculty, schedule, permissions (more to come)
-├── tests/                    backend and database tests
-├── web/                      Tailwind dashboard, one page per pipeline step (working, sample data)
+├── api/                      FastAPI: sign-in, accounts, faculty, schedule, permissions events, alerts, live view; serves the dashboard
+├── tests/                    backend, database, vision and browser tests
+├── web/                      the dashboard: plain HTML and JavaScript, no build step except the styles
 ├── data/crops/               face crops (evidence), not committed
 └── scripts/                  one-off tools (camera test, live view, enrol photos, try matching)
 ```
 
 ## Status
-- **Database and backend (Phase 1): built.** Sign-in, roles, user accounts, faculty records, schedule and
-  permissions. Not connected to the dashboard yet (Phase 5).
-- **Face enrolment and matching (Phase 2): built, not yet measured on real faces.** The limits under `faces:` in
-  `config/settings.yaml` are starting values.
-- **Dashboard (`web/`): built**, still running on sample data.
-- `api/`, `services/capture/` and `services/vision/`: working (accounts, faculty, schedule, permissions, enrolment, gate
-  crossings, events, sessions, alerts). The dashboard is not connected to them yet and shows sample data.
+- **Backend, faces, gate crossings, events and alerts (Phases 1 to 4): built.** The limits under `faces:` in
+  `config/settings.yaml` are starting values, and crossing accuracy has not been measured on a gate recording yet.
+- **Dashboard (Phase 5): connected to the real backend.** There is no sample data left.
+- The real camera has not been connected yet (Phase 7). The production setup is Phase 6.
 - `services/marking/`: skeleton only, not used for faculty movement.
   Phases are in `docs/build-specification.md` section 19.
 
-## Run the dashboard
-```
-cd web
-python -m http.server 5500 --bind 127.0.0.1
-```
-Open http://127.0.0.1:5500
-
-## Run the database and backend
+## Run the system
 Docker Desktop must be running. Keep `.env` **outside OneDrive**, because it will hold passwords. In PowerShell:
 ```
 mkdir $HOME\fpf-private
@@ -52,7 +42,9 @@ $env:COMPOSE_ENV_FILES = "$HOME\fpf-private\.env"   # needed in every new PowerS
 docker compose up -d --build api vision    # the first start of vision downloads the face models (276 MB)
 docker compose exec api python -m api.create_admin    # first administrator; there is no default account
 ```
-Then open http://127.0.0.1:8000/api/docs to try the API (that page needs internet access; the API does not).
+Then open **http://127.0.0.1:8000** and sign in. The dashboard needs no internet access. It must be opened from this
+address, not as a file or from another port, because the sign-in belongs to it. Further accounts are made under
+**Settings**. The API can be tried at http://127.0.0.1:8000/api/docs (only that page needs internet access).
 
 - The API applies `db/schema.sql` and `db/migrations/` by itself. Never edit an applied migration; add the
   next numbered file.
@@ -64,7 +56,8 @@ Then open http://127.0.0.1:8000/api/docs to try the API (that page needs interne
 docker compose run --rm --build tests
 docker compose run --rm --build vision-tests
 ```
-The tests use their own database (`attendance_test`) and never touch the real one.
+The tests use their own database (`attendance_test`) and never touch the real one. The browser tests in `tests/web`
+need Chromium and are run by hand; the first lines of `tests/web/test_pages.py` say how.
 
 ## Enrol faces and try matching
 Only people who have agreed in writing. Keep the photos outside OneDrive and Git:
@@ -83,8 +76,8 @@ model changes, enrol the photos again.
 
 ## Record crossings from the camera
 The vision worker watches the camera only when `CAMERA_LIVE=true` is in `.env`. Do this after `scripts/test_stream.py`
-works on the college network, then run `docker compose up -d vision`. Nothing is counted until an administrator has set
-the gate line (`PUT /api/settings/movement`; drawing it on the dashboard follows with the dashboard connection).
+works on the college network, then run `docker compose up -d vision`. Nothing is counted until an administrator has drawn
+the gate line in the **Live view**.
 If the backend is away, crossings wait in the `outbox` volume. After a refused login the worker waits until it is
 started again, because the camera can lock the account.
 
@@ -105,19 +98,8 @@ inside the college, and put them in the second command. It lists the crossings w
 `gate-review.mp4` with the boxes drawn in. To measure errors, write the crossings you count by eye in
 `gate.csv`, one per line (`3:25,IN`), and add `--counted /video/gate.csv`. The last lines show the speed.
 
-## Connecting the RTSP camera to the dashboard
+## Connecting the camera
 
-Browsers cannot play `rtsp://`, so the stream is converted on the server and the dashboard plays
-whatever format the camera config names. `web/js/player.js` handles all of them:
-
-| `live.playback` | Path | Delay | Notes |
-|---|---|---|---|
-| `mjpeg` | camera → FastAPI (`/api/live/1.mjpg`) | ~1 s | Simplest; boxes drawn into the picture by the backend |
-| `webrtc` | camera → MediaMTX → browser (WHEP) | < 1 s | Boxes come from `WS /api/live/1/tracks` |
-| `hls` | camera → MediaMTX → browser | 2–6 s | Works in every browser |
-| simulated | none | – | Default until a camera is connected |
-
-Steps:
 1. In the `.env` outside OneDrive, set `CAMERA_SOURCE`, `CAMERA_USERNAME` and `CAMERA_PASSWORD`.
    The address is usually one of these two. This camera's stream was earlier noted at the first one:
    - `rtsp://<camera IP>:554/`
@@ -125,44 +107,40 @@ Steps:
 2. On the college network, run `python scripts/test_stream.py`. It needs
    `python -m pip install opencv-python-headless` once. It names the step that fails, or prints the
    format, size and frame rate and saves one picture beside `.env`.
-3. Run `python scripts/live_view.py` and leave it open. It connects to the camera only while someone
-   is watching, serves this computer only, and does not retry a refused login.
-4. In the dashboard at `http://127.0.0.1:5500`, open **Cameras**, choose MJPEG and save
-   `http://127.0.0.1:8890/cam1.mjpg`. "Back to simulated" undoes it. The camera password never goes
-   into the browser.
+3. Set `CAMERA_LIVE=true` in `.env` and run `docker compose up -d vision`.
+4. In the dashboard, open **Live view** and draw the line on the ground across the gate. Counting starts within seconds.
 
-Until face recognition is connected, the Live view shows only the picture, with no names or counts.
-The other pages still show sample data.
-
-For less delay, the optional MediaMTX bridge serves `http://127.0.0.1:8889/cam1/whep` (WebRTC) and
-`http://127.0.0.1:8888/cam1/index.m3u8` (HLS): `docker compose --profile media up -d media`.
-
-MediaMTX as the bridge is **[my call]**, not in the architecture doc. go2rtc would work the same way.
-The MediaMTX setup has not been tried against the real camera yet.
+Browsers cannot play `rtsp://`. The vision worker passes on the pictures it has analysed (`/api/live/1.mjpg`) with the
+boxes and names beside them (`WS /api/live/1/tracks`). Names are looked up only while somebody watches, and nothing of
+the live view is stored. `live.playback` in `config/settings.yaml` can name `webrtc` or `hls` instead, for the optional
+MediaMTX bridge (`docker compose --profile media up -d media`), which has not been tried with the real camera.
+`python scripts/live_view.py` shows the camera without the vision worker: save `http://127.0.0.1:8890/cam1.mjpg`
+under **Cameras**, "Try another stream".
 
 ## Dashboard pages
 
-| Page | Architecture | Shows | Backend call later |
-|---|---|---|---|
-| Overview | – | People in the room, people seen today, entries/exits, uptime, occupancy chart, current session | several below |
-| Live view | §7.1, §12 | Feed with person boxes, track ids, names, light level; entry/exit by a drawn gate line | `GET /api/live.mjpg`, `PUT /api/settings/movement` |
-| Attendance log | §12 | First in / last out per person, every IN/OUT event, CSV export | `GET /api/events` |
-| Sessions | §7.5 + §12 | Each lecture, minutes each person was in the room, evidence (best face, events, snapshots) | `GET /api/sessions` |
-| Directory & enrol | §7.3 | Gallery; add a person from uploads or a camera capture, with quality + look-alike checks | `GET/POST /api/people`, `POST /api/camera/snapshot`, `POST /api/enrol/check` |
-| Recognition | §7.4 | Best face crop per track per window, score, light | `GET /api/sightings` |
-| Cameras | §9, §13 | Connection status, server-side RTSP test, stream preview, test stream URL, setup steps | `GET /api/cameras`, `POST /api/cameras/{id}/test` |
-| Camera health | §7.2, §5 | Per-minute OK / fault / dark, lighting timeline | `GET /api/camera/health` |
-| Settings | §9 | Values from `config/settings.yaml` (read-only) | `GET /api/settings` |
+| Page | Shows | Lowest role |
+|---|---|---|
+| Overview | Recorded inside and outside, entries, exits, open alerts, the college day | Viewer |
+| Live view | Camera picture with boxes and names; administrators draw the gate line | Viewer |
+| Attendance log | First in and last out per person, every crossing of a day, CSV export | Viewer |
+| Sessions | Each stay with its breaks | Viewer |
+| Alerts & reviews | Alerts, crossings to review, and decisions about them | Approver |
+| Directory & enrol | Faculty records, face enrolment and deletion | Viewer; changes: Administrator |
+| Recognition | Face pictures and match scores; unidentified ones for approvers only | Viewer |
+| Permissions | Requests, approvals and history | Approver |
+| Cameras, Camera health | Connection, test, minute-by-minute history | Viewer; test: Administrator |
+| Settings | Timetable, special days, accounts, values from `config/settings.yaml` | Viewer; changes: Administrator |
 
-All data goes through `web/js/api.js`. Set `API_BASE` (e.g. `http://127.0.0.1:8000/api`) and every
-page switches from `web/js/mock-data.js` to the endpoints above; the mock objects show the JSON
-shape each endpoint should return. The full endpoint list is in `api/main.py`.
+All data goes through `web/js/api.js`; no page names a backend address. The backend checks the role on every request.
+Times are the college's, whatever the computer is set to. Pages refresh by themselves every 3 to 10 seconds.
+Fonts, styles and the HLS player are stored in `web/vendor`; `web/vendor/tailwind.config.js` says how to build the styles
+again after using a new Tailwind class.
 
-The dashboard records **times only** (§12 scope change): no attendance percentage, no
-present/absent or late rules. "Not seen" is never shown as absent.
+The dashboard records **times only**: no attendance percentage, no present, absent or late. "Not seen" is never shown
+as absent. People who are not registered are only counted.
 
 ## Still open (architecture §13)
-- Is the door in the camera view? Both modes are in the live view; pick one once known.
 - Snapshot only, or a short clip too, per entry/exit event?
 - Which camera controls (ONVIF) the dashboard needs, and who may use them. Not built.
 - The marking rules, if attendance outcomes come back into scope.

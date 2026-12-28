@@ -86,7 +86,7 @@ def read(conn) -> dict:
             for d in conn.execute("select * from working_hours order by day_of_week")]
     special = conn.execute('select day, is_working_day, start_time as start, end_time as "end", note'
                            " from schedule_override order by day").fetchall()
-    return {"timezone": settings()["college"]["timezone"], "configured": bool(days), "days": days, "special_days": special}
+    return {"timezone": settings()["college"]["timezone"], "special_day_breaks": settings()["college"]["special_day_breaks"], "configured": bool(days), "days": days, "special_days": special}
 
 
 @router.get("")

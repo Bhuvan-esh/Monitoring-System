@@ -1,9 +1,10 @@
 """The running worker: camera -> crossings -> outbox -> backend, with a report every few seconds (spec 5.1 and 17).
 
-Three threads, so that a slow backend never holds up the camera and a silent camera never holds up sending:
+Separate threads, so that a slow backend never holds up the camera and a silent camera never holds up sending:
   watch    reads the camera, analyses frames and puts finished crossings in the outbox
   send     sends the outbox, oldest first
   report   tells the backend how the camera and the outbox are doing, and fetches changed settings
+  name     looks up names for the live view, only while somebody is watching
 """
 import json
 import logging
@@ -17,14 +18,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from services.capture.capture import Live, frames, recorded
-from services.capture.source import CameraError, Source, source_from
+from services.capture.source import CameraError, LoginRefused, Source, open_video, probe, source_from
 
+from .live import LiveView
 from .main import Pipeline
 from .movement import GateLine
 from .outbox import Outbox, to_backend
 
 log = logging.getLogger("vision.worker")
 REPORT_EVERY = 10.0
+WAITING = "Waiting for the backend."
 FIRST_PAUSE, LONGEST_PAUSE = 1.0, 60.0
 
 
@@ -47,6 +50,9 @@ class Backend:
     def heartbeat(self, report: dict) -> dict:
         return self._ask("/heartbeat", report)
 
+    def identify(self, embedding: list[float], model_version: str) -> dict:
+        return self._ask("/identify", {"embedding": embedding, "model_version": model_version})
+
 
 class Worker:
     """`source` is None when the camera is not switched on: then it only reports and sends what is left."""
@@ -59,10 +65,13 @@ class Worker:
         self.stream, self.detail, self.light = ("connecting" if source else "not_used"), None, None
         self.frames_ok = self.frames_bad = 0
         self.failure: BaseException | None = None
+        self.live_view = LiveView(lambda *face: backend.identify(*face))
+        self.refused, self._testing = False, threading.Lock()
+        self._embedder = None
         self._count = threading.Lock()
         self._stop, self._something = threading.Event(), threading.Event()
         self._threads = [threading.Thread(target=self._guard, args=(job,), name=job.__name__, daemon=True)
-                         for job in (self._send, self._report, *([self._watch] if source else []))]
+                         for job in (self._send, self._report, *([self._watch, self._name] if source else []))]
 
     def start(self) -> None:
         for thread in self._threads:
@@ -94,6 +103,8 @@ class Worker:
         part.write_text(json.dumps(config), encoding="utf-8")
         part.replace(self.saved_config)
         self.config = config
+        if self.detail == WAITING:
+            self.detail = None
         log.info("Settings %s loaded. Gate line: %s", config["version"], "set" if config["settings"]["movement"]["door_line"] else "not drawn yet")
 
     def _wait_for_config(self) -> bool:
@@ -108,7 +119,7 @@ class Worker:
                     self.config = json.loads(self.saved_config.read_text(encoding="utf-8"))
                     log.warning("The backend does not answer (%s). Using the settings from last time.", type(err).__name__)
                     break
-                self.detail = "Waiting for the backend."
+                self.detail = WAITING
                 self._stop.wait(pause)
                 pause = min(pause * 2, LONGEST_PAUSE)
         return self.config is not None
@@ -140,6 +151,7 @@ class Worker:
             return
         used = self.config
         pipeline = self._pipeline(used)
+        self._embedder = pipeline.embedder
         moment = time.time()
         try:
             for frame in self._pictures(used["settings"]["capture"]["process_fps"]):
@@ -163,6 +175,8 @@ class Worker:
                 with self._count:
                     self.frames_ok, self.frames_bad = self.frames_ok + ok, self.frames_bad + (not ok)
                 self.light = pipeline.light
+                if ok:
+                    self.live_view.show(frame.image, pipeline.light, pipeline.visible)
         except CameraError as err:
             self.stream, self.detail = "offline", str(err)
             log.error("%s", err)
@@ -178,6 +192,50 @@ class Worker:
             log.info("Crossing %s at %s, %d faces", crossing.direction, crossing.at.isoformat(timespec="seconds"), len(crossing.faces))
         if crossings:
             self._something.set()
+
+    # --- live view and camera test
+
+    def _name(self) -> None:
+        self.live_view.name_people(lambda: self._embedder, self._stop)
+
+    def why_no_picture(self) -> str:
+        return {"not_used": "The camera is switched off. It is switched on in the settings file on the server.",
+                "login_refused": "The camera refused the login.", "finished": "The recording has ended.",
+                "online": "The camera stopped sending pictures.", "offline": "The camera gives no picture."}.get(
+                    self.stream, "The camera is being connected. Try again in a moment.")
+
+    def test_camera(self, env: dict[str, str]) -> dict:
+        """Is there a picture? Looks at the running stream if there is one, instead of opening a second. After a
+        refused login it does not sign in again until the worker is restarted: the camera can lock the account."""
+        if self.stream == "login_refused" or self.refused:
+            return {"ok": False, "reason": "The camera refused the username or password. Correct them in the settings file and restart"
+                                           " the vision worker. It is not tried again before that, because the camera can lock the account."}
+        if self.source:
+            if shown := self.live_view.fresh():
+                height, width = shown.image.shape[:2]
+                return {"ok": True, "width": width, "height": height, "note": "The camera is running."}
+            return {"ok": False, "reason": self.detail or self.why_no_picture()}
+        if not self._testing.acquire(blocking=False):
+            return {"ok": False, "reason": "A test is already running."}
+        try:
+            source = source_from(env)
+            codec = probe(source) if source.is_rtsp else None
+            cv2, video = open_video(source)
+            try:
+                ok, image = video.read()
+                if not ok:
+                    raise CameraError("The connection works, but no picture came.")
+                return {"ok": True, "width": image.shape[1], "height": image.shape[0], "fps": round(video.get(cv2.CAP_PROP_FPS)) or None,
+                        "codec": codec, "note": "The camera answers. It is still switched off for monitoring."}
+            finally:
+                video.release()
+        except LoginRefused as err:
+            self.refused = True
+            return {"ok": False, "reason": str(err)}
+        except CameraError as err:
+            return {"ok": False, "reason": str(err)}
+        finally:
+            self._testing.release()
 
     # --- outbox to backend
 
@@ -202,8 +260,11 @@ class Worker:
             with self._count:
                 ok, bad = self.frames_ok, self.frames_bad
                 self.frames_ok = self.frames_bad = 0
+            shown = self.live_view.shown
+            height, width = shown.image.shape[:2] if shown else (None, None)
             try:
                 reply = self.backend.heartbeat({
+                    "width": width, "height": height,
                     "camera_id": self.config["camera_id"], "stream": self.stream, "detail": self.detail and self.detail[:300],
                     "light": self.light, "frames_ok": ok, "frames_bad": bad, "outbox_waiting": len(self.outbox.waiting()),
                     "outbox_failed": len(list(self.outbox.failed.glob("*.json")))})

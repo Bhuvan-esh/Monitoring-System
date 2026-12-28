@@ -123,3 +123,19 @@ table.data tbody tr:hover td { background: #FBFAF8; }
   font-size: .75rem; padding: .4rem .6rem; border-radius: .45rem;
   transform: translate(-50%, -115%); white-space: nowrap;
 }
+
+/* ---------- dialogs and small states ---------- */
+dialog.sheet {
+  width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - 4rem); margin: auto; padding: 0;
+  background: #fff; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 50px rgba(28, 27, 25, .18);
+}
+dialog.sheet.wide { width: min(52rem, calc(100vw - 2rem)); }
+dialog.sheet::backdrop { background: rgba(28, 27, 25, .35); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-small { padding: .3rem .65rem; font-size: .78rem; }
+.btn-danger { background: #fff; color: #A23B32; border-color: #F5D5D1; }
+.btn-danger:hover { background: #FDF0EF; }
+.table-wrap { overflow-x: auto; }
+summary::-webkit-details-marker { display: none; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

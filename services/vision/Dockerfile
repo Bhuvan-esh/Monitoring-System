@@ -19,4 +19,4 @@ FROM base AS app
 EXPOSE 8100
 # The first start downloads the face models, which can take several minutes.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=900s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health')"]
-CMD ["uvicorn", "services.vision.server:app", "--host", "0.0.0.0", "--port", "8100"]
+CMD ["uvicorn", "services.vision.server:app", "--host", "0.0.0.0", "--port", "8100", "--timeout-graceful-shutdown", "3"]

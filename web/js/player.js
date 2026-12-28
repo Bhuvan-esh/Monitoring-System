@@ -1,14 +1,13 @@
 // Stream player. Browsers cannot play RTSP, so the backend turns the camera's RTSP stream into
 // one of these browser formats, and the camera config says which one to use:
 //
-//   { type: 'mjpeg',  url: '/api/live/1.mjpg' }                 FastAPI re-streams frames (boxes can be drawn server-side)
+//   { type: 'mjpeg',  url: '/api/live/1.mjpg' }                 the analysed pictures, from the vision worker
 //   { type: 'hls',    url: 'http://127.0.0.1:8888/cam1/index.m3u8' }   e.g. MediaMTX / go2rtc, 2-6 s delay
 //   { type: 'webrtc', url: 'http://127.0.0.1:8889/cam1/whep' }        WHEP (MediaMTX / go2rtc), < 1 s delay
-//   { type: 'simulated' }                                        no camera yet: live.js draws a fake room
 //
 // Changing camera or format later is a config change, not a dashboard change.
 const Player = (() => {
-  const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+  const HLS_JS = 'vendor/hls.light.min.js';
   let hlsLoading = null;
   const loadHlsJs = () => hlsLoading || (hlsLoading = new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -22,7 +21,12 @@ const Player = (() => {
     try { res = await fetch(url, { signal, cache: 'no-store' }); } catch (err) {
       throw signal.aborted ? err : new Error('MJPEG stream not reachable');
     }
-    if (!res.ok) throw new Error((await res.text()).slice(0, 300) || `MJPEG ${res.status}`);
+    if (!res.ok) {
+      const text = await res.text();
+      let reason = text;
+      try { reason = JSON.parse(text).detail; } catch { /* plain text, as scripts/live_view.py sends */ }
+      throw new Error(String(reason).slice(0, 300) || `MJPEG ${res.status}`);
+    }
     const reader = res.body.getReader();
     let buf = new Uint8Array(0);
     const headerEnd = () => {
@@ -159,17 +163,16 @@ const Player = (() => {
     };
   }
 
-  // Live detections for formats where the server does not burn boxes into the picture
-  // (HLS, WebRTC). The backend pushes JSON frames over a WebSocket:
+  // The people in the live picture. The backend pushes JSON frames over a WebSocket:
   //   { w: 1920, h: 1080, light: 'BRIGHT', tracks: [{ id, x, y, w, h, name|null, score }] }
   function tracks(url, onFrame, onStatus = () => {}) {
     let ws = null, closed = false, timer = null;
     const connect = () => {
       if (closed) return;
-      ws = new WebSocket(url);
+      ws = new WebSocket(new URL(url, location.href.replace(/^http/, 'ws')));
       ws.onopen = () => onStatus('open');
       ws.onmessage = (ev) => { try { onFrame(JSON.parse(ev.data)); } catch { /* ignore bad frame */ } };
-      ws.onclose = () => { onStatus('closed'); if (!closed) timer = setTimeout(connect, 3000); };
+      ws.onclose = () => { if (closed) return; onStatus('closed'); timer = setTimeout(connect, 3000); };
     };
     connect();
     return () => { closed = true; clearTimeout(timer); ws?.close(); };

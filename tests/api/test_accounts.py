@@ -93,6 +93,9 @@ ROUTES = [
     ("GET", "/events", 1), ("GET", "/events/1/snapshot", 1), ("POST", "/events/1/review", 2),
     ("GET", "/movement-sessions", 1), ("GET", "/people/1/timeline", 1),
     ("GET", "/alerts", 2), ("POST", "/alerts/1/resolve", 2),
+    ("GET", "/events/1/face", 1), ("GET", "/sightings", 1), ("GET", "/stats/today", 1), ("GET", "/stats/yesterday", 1),
+    ("GET", "/cameras", 1), ("GET", "/camera/health", 1), ("GET", "/live/1.mjpg", 1),
+    ("POST", "/cameras/1/test", 3), ("POST", "/camera/snapshot", 3),
 ]
 
 
@@ -114,9 +117,11 @@ def test_the_route_list_above_is_complete():
     found = {(m.upper(), p) for p, methods in paths.items() for m in methods}
     listed = {(m, "/api" + p.replace("/users/1", "/users/{user_id}").replace("/people/1", "/people/{person_id}")
                .replace("/permissions/1", "/permissions/{permission_id}").replace("/events/1", "/events/{event_id}")
-               .replace("/alerts/1", "/alerts/{alert_id}")) for m, p, _ in ROUTES}
+               .replace("/alerts/1", "/alerts/{alert_id}")
+               .replace("/cameras/1", "/cameras/{camera_id}").replace("/live/1", "/live/{camera_id}")) for m, p, _ in ROUTES}
     assert found - listed == {("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("GET", "/api/health"), ("GET", "/internal/config"),
-                              ("POST", "/internal/crossings"), ("POST", "/internal/heartbeat")}
+                              ("POST", "/internal/crossings"), ("POST", "/internal/heartbeat"),
+                              ("POST", "/internal/identify")}
 
 
 def test_accounts_are_created_changed_and_deactivated(admin, conn):

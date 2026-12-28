@@ -1,35 +1,24 @@
 """FastAPI service. All paths are under /api; interactive documentation is at /api/docs.
 
 Working: /health, /auth, /users, /people, /schedule, /permissions (Phase 1), /people/{id}/faces, /enrol/check (Phase 2), /settings (Phase 3),
-/events, /movement-sessions, /people/{id}/timeline, /alerts and the worker's /internal addresses (Phase 4).
-
-Still to build, in the phase named by docs/build-specification.md. The dashboard (web/js/api.js) expects:
-  GET  /cameras                   [{id, name, room, brand, resolution, fps, transport, status,
-                                    rtsp_masked, stream: {type, url}, tracks_ws}]
-                                  stream.type from settings live.playback: mjpeg -> url /api/live/{id}.mjpg,
-                                  webrtc / hls -> the MediaMTX URLs. Never send the real RTSP URL.
-  POST /cameras/{id}/test         open CAMERA_RTSP_URL server-side -> {ok, reason?, width, height, fps, codec}
-  GET  /live/{id}.mjpg            sub stream re-encoded as MJPEG, boxes drawn in
-  WS   /live/{id}/tracks          live boxes for HLS/WebRTC: {w, h, light, tracks: [{id, x, y, w, h, name, score}]}
-  GET  /camera/health?minutes=N   per-minute status
-  POST /camera/snapshot           one frame, for enrolment
-  GET  /sightings?day=today       sighting rows
-  GET  /sessions?day=today        today's sessions
-  GET  /stats/yesterday           comparison figures for the overview
+/events, /movement-sessions, /people/{id}/timeline, /alerts, the worker's /internal addresses (Phase 4),
+/stats, /sightings, /cameras, /camera and /live (Phase 5). Everything else is the dashboard itself, from web/.
 """
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import db, jobs
 from .config import settings
 from .migrate import migrate
-from .routes import alerts, auth, events, faces, internal, people, permissions, schedule, users
+from .routes import alerts, auth, camera, events, faces, internal, people, permissions, schedule, stats, users
 from .routes import settings as settings_routes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -50,7 +39,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Faculty Movement Monitoring", lifespan=lifespan,
               docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
 router = APIRouter(prefix="/api")
-for module in (auth, users, people, faces, schedule, permissions, settings_routes, events, alerts):
+for module in (auth, users, people, faces, schedule, permissions, settings_routes, events, alerts, stats, camera):
     router.include_router(module.router)
 
 
@@ -70,3 +59,22 @@ async def invalid_request(_: Request, err: RequestValidationError):
     """FastAPI's default repeats the input in the reply, which could echo a password."""
     problems = [{"loc": e["loc"], "msg": e["msg"].removeprefix("Value error, ")} for e in err.errors()]
     return JSONResponse({"detail": jsonable_encoder(problems)}, 422)
+
+
+class Dashboard(StaticFiles):
+    """The pages in web/, from the same address as the API, so that the sign-in cookie also works for live video.
+    The browser is told to load nothing from the internet."""
+    HEADERS = {
+        "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:;"
+        " worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none';"
+        # stream programs on this computer (scripts/live_view.py, MediaMTX)
+        " connect-src 'self' http://127.0.0.1:8888 http://127.0.0.1:8889 http://127.0.0.1:8890",
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache"}
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(self.HEADERS)
+        return response
+
+
+app.mount("/", Dashboard(directory=Path(__file__).resolve().parent.parent / "web", html=True), name="dashboard")

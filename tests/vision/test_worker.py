@@ -121,6 +121,17 @@ def test_crossings_wait_while_the_backend_is_away_and_go_out_after_a_restart(tmp
     assert backend.sent[0]["at"] < backend.sent[1]["at"]
 
 
+def test_the_note_about_waiting_goes_away_once_the_backend_answers(tmp_path):
+    backend = Backend()
+    backend.up = False
+    w, _ = make(backend, tmp_path, source=None)
+    w.start()
+    wait_for(lambda: w.detail == worker.WAITING)
+    backend.up = True
+    wait_for(lambda: backend.reports and backend.reports[-1]["detail"] is None)
+    w.stop()
+
+
 def test_a_new_gate_line_is_used_without_a_restart(tmp_path):
     backend = Backend()
     backend.now = config(line=None)

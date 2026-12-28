@@ -8,6 +8,7 @@ college:
 camera:                     # the one gate camera; its address and login are in .env
   name: Gate camera
   location: Main gate
+  brand: CP Plus
   offline_after_s: 60       # alert after this long without a picture
 
 retention:                  # days; null = keep until the college decides (build specification 16.5)
@@ -26,10 +27,9 @@ capture:
 
 live:                       # how the dashboard plays the camera (web/js/player.js)
   stream: sub               # sub stream for the browser; main stream goes to recognition
-  playback: mjpeg           # mjpeg (FastAPI, boxes drawn in) | webrtc | hls (MediaMTX bridge)
+  playback: mjpeg           # mjpeg (from the vision worker) | webrtc | hls (MediaMTX bridge)
   webrtc_url: http://127.0.0.1:8889/cam1/whep
   hls_url: http://127.0.0.1:8888/cam1/index.m3u8
-  # Until the backend runs, the dashboard shows a simulated feed (or a test URL from the Cameras page).
 
 light:                      # stage 2, mean brightness 0-255
   bright_min: 110           # >= this -> BRIGHT

@@ -11,7 +11,7 @@ from pydantic import AfterValidator, AwareDatetime, Base64Bytes, BaseModel, Fiel
 
 from .. import db, sessions
 from ..config import settings
-from ..identify import unit
+from ..identify import identify, unit
 from .settings import current
 
 
@@ -57,11 +57,18 @@ class Crossing(BaseModel):
     snapshot: Jpeg | None = None
 
 
+class Seen(BaseModel):
+    embedding: Annotated[list[float], AfterValidator(unit)]
+    model_version: str = Field(min_length=1, max_length=100)
+
+
 class Heartbeat(BaseModel):
     camera_id: int
     stream: Literal["connecting", "online", "offline", "login_refused", "not_used", "finished"]
     detail: str | None = Field(default=None, max_length=300)
     light: Light | None = None
+    width: int | None = Field(default=None, ge=1, le=20000)
+    height: int | None = Field(default=None, ge=1, le=20000)
     frames_ok: int = Field(default=0, ge=0, description="Frames analysed since the last report")
     frames_bad: int = Field(default=0, ge=0, description="Frames that could not be analysed since the last report")
     outbox_waiting: int = Field(default=0, ge=0)
@@ -94,6 +101,16 @@ def receive_crossing(body: Crossing):
     return sessions.record(body)
 
 
+@router.post("/identify")
+def name_for_live_view(body: Seen):
+    """A name to write beside a person in the live picture. Stores nothing and never makes a movement event."""
+    with db.transaction() as conn:
+        conn.execute("set transaction read only")
+        who = identify(conn, [body.embedding], body.model_version)
+        person = conn.execute("select name from person where id = %s", (who.person_id,)).fetchone()
+    return {"result": who.result, "name": person and person["name"], "score": who.score}
+
+
 @router.post("/heartbeat")
 def heartbeat(body: Heartbeat):
     """The worker's report. The reply names the current settings, so the worker knows when to ask for them again."""
@@ -103,8 +120,10 @@ def heartbeat(body: Heartbeat):
             raise HTTPException(422, "No camera has that id")
         conn.execute(
             "update camera set last_heartbeat_at = now(), stream_status = %s, status_detail = %s, outbox_waiting = %s, outbox_failed = %s,"
-            " last_connected_at = case when %s then now() else last_connected_at end where id = %s",
-            (body.stream, body.detail, body.outbox_waiting, body.outbox_failed, body.stream == "online", body.camera_id))
+            " last_connected_at = case when %s then now() else last_connected_at end,"
+            " width = coalesce(%s, width), height = coalesce(%s, height) where id = %s",
+            (body.stream, body.detail, body.outbox_waiting, body.outbox_failed, body.stream == "online",
+             body.width, body.height, body.camera_id))
         if body.stream not in ("not_used", "finished"):
             status = "fault" if body.stream != "online" else "dark" if body.light == "DARK" else "ok"
             conn.execute(
