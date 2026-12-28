@@ -46,7 +46,8 @@ def _answer(found: dict, look_alike: dict | None) -> dict:
 @router.post("/enrol/check")
 def check_photo(_: Admin, photo: Annotated[UploadFile, File()], person_id: Annotated[int | None, Form()] = None):
     """Check one photo without storing anything. `lookalike` is the enrolled person it resembles, leaving out
-    `person_id`, the person being enrolled. `identity` is the answer the gate would give for this picture."""
+    `person_id`, the person being enrolled. `identity` is the answer the gate would give for this picture,
+    which may be good enough for the gate and still have `problems` that prevent enrolling it."""
     found = _checked(photo)
     with db.transaction() as conn:
         who = identify(conn, [found["embedding"]] if found["embedding"] else [], found.get("model_version", ""))

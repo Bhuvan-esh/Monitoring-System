@@ -116,6 +116,10 @@ def test_check_reports_a_look_alike_and_stores_nothing(admin, gallery, conn):
     assert own["lookalike"] is None
     assert conn.execute("select count(*) as n from face_template").fetchone() == before
 
+    small = photo(near(ASHA, 0.7), face_px=85, problems=["The face is too small."])
+    assert admin.post("/api/enrol/check", files={"photo": small}).json()["identity"]["name"] == "Asha Rao"
+    assert enrol(admin, asha, small).json()["added"] == 0  # good enough to recognise, not to enrol
+
 
 def test_deleting_face_data_removes_it_and_is_logged(admin, gallery, conn):
     asha, _ = gallery

@@ -1,4 +1,7 @@
-"""One enrolment photo in, one checked face out. The photo is never written to disk or logged."""
+"""One photo in, one checked face out. The photo is never written to disk or logged.
+
+`problems` says why a photo must not be enrolled. A face that is good enough for the gate still gets an
+embedding, so that matching can be tried with pictures like the ones the camera will give."""
 import os
 
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(60_000_000))  # refuse pictures that unpack to a huge size
@@ -56,6 +59,6 @@ def check(photo: bytes, finder: FaceFinder, embedder: Embedder, settings: dict) 
         return result | {"problems": [f"{len(faces)} faces were found. Use a photo with only this person in it."]}
     result["problems"] = gates.problems(result["face_px"], result["sharpness"], light, settings["faces"],
                                         settings["faces"]["enrol_min_face_px"])
-    if not result["problems"]:
+    if not gates.problems(result["face_px"], result["sharpness"], light, settings["faces"]):
         result["embedding"] = [round(float(v), 6) for v in embedder.embed(aligned)]
     return result

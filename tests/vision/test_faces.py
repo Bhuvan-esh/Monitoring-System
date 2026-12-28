@@ -96,10 +96,13 @@ PNG = cv2.imencode(".png", noise)[1].tobytes()
 def test_a_good_photo_gets_an_embedding_and_a_bad_one_does_not():
     good = enrol_photo.check(PNG, Finder(200), Embedder(), SETTINGS)
     assert good["problems"] == [] and len(good["embedding"]) == 512 and good["model_version"] == models.VERSION
-    for photo, finder, reason in ((PNG, Finder(200, 90), "2 faces"), (PNG, Finder(100), "too small"),
+    for photo, finder, reason in ((PNG, Finder(200, 90), "2 faces"), (PNG, Finder(50), "too small"),
                                   (PNG, Finder(), "No face"), (b"not a picture", Finder(200), "not a picture"), (b"", Finder(200), "not a picture")):
         bad = enrol_photo.check(photo, finder, Embedder(), SETTINGS)
         assert reason in " ".join(bad["problems"]) and bad["embedding"] is None
+
+    for_the_gate = enrol_photo.check(PNG, Finder(85), Embedder(), SETTINGS)
+    assert "too small" in for_the_gate["problems"][0] and len(for_the_gate["embedding"]) == 512
 
 
 def test_the_worker_needs_its_secret(monkeypatch):
