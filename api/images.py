@@ -16,6 +16,12 @@ def save(name: str, picture: bytes | None) -> str | None:
         f.write(picture)
         f.flush()
         os.fsync(f.fileno())
+    if os.name == "posix":      # the name too, or a power cut could lose the file after the event was stored
+        entry = os.open(folder(), os.O_RDONLY)
+        try:
+            os.fsync(entry)
+        finally:
+            os.close(entry)
     return name
 
 

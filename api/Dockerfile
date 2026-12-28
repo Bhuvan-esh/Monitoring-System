@@ -5,6 +5,7 @@ COPY api/requirements.txt api/requirements.txt
 RUN pip install --no-cache-dir -r api/requirements.txt
 COPY config/settings.yaml config/settings.yaml
 COPY db db
+COPY services/logs.py services/
 COPY api api
 COPY web web
 

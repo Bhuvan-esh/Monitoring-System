@@ -1,0 +1,29 @@
+# Development, added to docker-compose.yml: plain HTTP, and every port open to this computer only.
+services:
+  db:
+    ports: ["127.0.0.1:5432:5432"]
+    networks: [data, local]
+
+  api:
+    environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports: ["127.0.0.1:8000:8000"]      # also serves the dashboard
+    networks: [data, pipeline, local]
+
+  # Optional RTSP -> WebRTC/HLS bridge for the live view (README, Connecting the camera).
+  # Not started by default: docker compose --profile media up -d media
+  media:
+    image: bluenviron/mediamtx:latest
+    profiles: ["media"]
+    environment:
+      MTX_PATHS_CAM1_SOURCE: ${CAMERA_RTSP_SUB_URL:-}
+    networks: [camera]
+    volumes:
+      - ./config/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "127.0.0.1:8889:8889"       # WebRTC (WHEP) signalling
+      - "127.0.0.1:8189:8189/udp"   # WebRTC media
+      - "127.0.0.1:8888:8888"       # HLS
+
+networks:
+  local:

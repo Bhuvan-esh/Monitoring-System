@@ -106,6 +106,7 @@ const api = (() => {
 
     // ---------- accounts ----------
     users: () => get('/users'),
+    backups: () => get('/backups'),
     addUser: (user) => call('POST', '/users', user),
     changeUser: (id, changes) => call('PATCH', `/users/${id}`, changes),
     setUserPassword: (id, password) => call('POST', `/users/${id}/password`, { password }),

@@ -2,10 +2,10 @@
 
 Working: /health, /auth, /users, /people, /schedule, /permissions (Phase 1), /people/{id}/faces, /enrol/check (Phase 2), /settings (Phase 3),
 /events, /movement-sessions, /people/{id}/timeline, /alerts, the worker's /internal addresses (Phase 4),
-/stats, /sightings, /cameras, /camera and /live (Phase 5). Everything else is the dashboard itself, from web/.
+/stats, /sightings, /cameras, /camera and /live (Phase 5), /backups (Phase 6). Everything else is the dashboard itself, from
+web/; in production the web server delivers that (services/web).
 """
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,13 +15,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from services import logs
+
 from . import db, jobs
 from .config import settings
 from .migrate import migrate
-from .routes import alerts, auth, camera, events, faces, internal, people, permissions, schedule, stats, users
+from .routes import alerts, auth, backups, camera, events, faces, internal, people, permissions, schedule, stats, users
 from .routes import settings as settings_routes
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logs.start("api")
 
 
 @asynccontextmanager
@@ -39,7 +41,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Faculty Movement Monitoring", lifespan=lifespan,
               docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
 router = APIRouter(prefix="/api")
-for module in (auth, users, people, faces, schedule, permissions, settings_routes, events, alerts, stats, camera):
+for module in (auth, users, people, faces, schedule, permissions, settings_routes, events, alerts, stats, camera, backups):
     router.include_router(module.router)
 
 

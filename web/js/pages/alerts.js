@@ -10,6 +10,7 @@ const ALERTS = {
   camera_gap: ['Exit may have been missed', 'The camera was out while this person was recorded inside.'],
   late_message: ['Crossing arrived late', 'It is stored, but does not count until somebody has reviewed it.'],
   crossing_refused: ['Crossings not stored', 'The vision worker kept crossings that the backend refused.'],
+  backup_fault: ['No recent backup', 'There has been no good backup for more than 36 hours.'],
 };
 
 pages.alerts = {

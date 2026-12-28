@@ -369,6 +369,18 @@ def test_the_timetable_and_accounts(site, visit, conn):
     expect(page.get_by_label("Role of admin")).to_have_value("admin")
 
 
+def test_the_settings_page_shows_the_last_backup(site, visit, conn):
+    conn.execute("insert into backup_run (at, ok, name, bytes) values (now() - interval '1 hour', true, 'fpf-x', 2500000)")
+    page = visit("admin")
+    show(page, "settings")
+    expect(page.locator("#backups")).to_contain_text("Up to date")
+    expect(page.locator("#backups")).to_contain_text("2.5 MB")
+    conn.execute("insert into backup_run (ok, detail) values (false, 'The disk is <b>full</b>')")
+    page.reload()
+    expect(page.locator("#backups")).to_contain_text("Last one failed")
+    expect(page.locator("#backups")).to_contain_text("The disk is <b>full</b>")
+
+
 def test_a_lost_connection_is_shown(site, visit):
     page = visit("viewer")
     expect(page.locator("#offline-pill")).to_be_hidden()

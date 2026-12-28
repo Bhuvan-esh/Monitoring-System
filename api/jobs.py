@@ -1,6 +1,7 @@
-"""Work that happens by the clock: camera watch, end of the day and image clean-up (spec 5.4, 7.2, 16.5 and 17)."""
+"""Work that happens by the clock: camera and backup watch, end of the day and image clean-up (spec 5.4, 7.2, 16.5 and 17)."""
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from . import db, images, sessions
@@ -8,6 +9,7 @@ from .config import settings
 
 log = logging.getLogger("fpf.jobs")
 EVERY = 30       # seconds
+BACKUP_LATE = timedelta(hours=36)
 IDLE = ("not_used", "finished")
 
 
@@ -28,6 +30,21 @@ def watch_camera(conn, now: datetime, started: datetime) -> None:
         sessions._alert(conn, "camera_fault", camera_id=c["id"], note=note)
         conn.execute("insert into alert (alert_type, person_id, session_id, camera_id) select 'camera_gap', person_id, id, %s"
                      " from movement_session where status in ('open', 'on_break')", (c["id"],))
+
+
+def watch_backups(conn, now: datetime, started: datetime) -> None:
+    """In production: one alert when there has been no good backup for BACKUP_LATE, until there is one again."""
+    if os.environ.get("BACKUPS_EXPECTED") != "true":
+        return
+    last = conn.execute("select max(at) as at from backup_run where ok").fetchone()["at"]
+    if now - (last or started) <= BACKUP_LATE:
+        conn.execute("update alert set status = 'resolved', resolved_at = now(), note = concat_ws(' ', note, 'There is a new backup.')"
+                     " where alert_type = 'backup_fault' and status = 'open' and %s::timestamptz > created_at", (last,))
+    elif not conn.execute("select 1 from alert where alert_type = 'backup_fault' and (%s::timestamptz is null or created_at > %s) limit 1",
+                          (last, last)).fetchone():
+        failed = conn.execute("select detail from backup_run where not ok and (%s::timestamptz is null or at > %s) order by at desc limit 1",
+                              (last, last)).fetchone()
+        sessions._alert(conn, "backup_fault", note=failed["detail"] if failed else "The backup service has not reported.")
 
 
 def end_of_day(conn, now: datetime) -> bool:
@@ -76,6 +93,9 @@ def run_once(started: datetime) -> None:
     def camera(conn):
         watch_camera(conn, datetime.now(timezone.utc), started)
 
+    def backups(conn):
+        watch_backups(conn, datetime.now(timezone.utc), started)
+
     def day(conn):
         end_of_day(conn, datetime.now(timezone.utc))
 
@@ -84,7 +104,7 @@ def run_once(started: datetime) -> None:
 
     def strays(conn):
         remove_strays(conn, datetime.now(timezone.utc))
-    for job in (camera, day, pictures, strays):
+    for job in (camera, backups, day, pictures, strays):
         try:
             with db.transaction() as conn:
                 names = job(conn)

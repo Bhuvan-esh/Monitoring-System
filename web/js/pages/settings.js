@@ -20,7 +20,7 @@ pages.settings = {
     view.innerHTML = `
       <div class="space-y-4 fade-in">
         <div id="schedule"></div>
-        ${api.can('admin') ? '<div id="accounts"></div>' : ''}
+        ${api.can('admin') ? '<div id="accounts"></div><div id="backups"></div>' : ''}
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           ${Object.entries(groups).map(([key, [title, sub]]) => `
           <div class="card self-start">
@@ -44,6 +44,7 @@ pages.settings = {
     await Promise.all([
       drawSchedule(view.querySelector('#schedule')),
       api.can('admin') && drawAccounts(view.querySelector('#accounts')),
+      api.can('admin') && drawBackups(view.querySelector('#backups')),
     ]);
   },
 };

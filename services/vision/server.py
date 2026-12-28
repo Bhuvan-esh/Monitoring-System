@@ -11,7 +11,6 @@ It also runs the camera pipeline (worker.py) in the background.
 """
 import asyncio
 import hmac
-import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,9 +22,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from services import logs
+
 from . import count_crossings, enrol_photo, worker
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logs.start("vision")
 ROOT = Path(__file__).resolve().parent.parent.parent
 MAX_PHOTO = 10 * 1024 * 1024
 

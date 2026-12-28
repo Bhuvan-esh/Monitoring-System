@@ -1,0 +1,76 @@
+# Production, added to docker-compose.yml: only the web server opens a port, and only over HTTPS.
+x-locked: &locked                   # nothing but the named volumes and /tmp can be written, and no extra rights
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+services:
+  db:
+    security_opt: ["no-new-privileges:true"]
+
+  api:
+    <<: *locked
+    environment:
+      COOKIE_SECURE: "true"
+      LOG_FORMAT: json
+      BACKUPS_EXPECTED: "true"      # raise an alert when there is no good backup
+    networks: [data, pipeline, front]
+
+  vision:
+    <<: *locked
+    environment:
+      LOG_FORMAT: json
+
+  # The dashboard, and the way to the API. It cannot reach the database or the vision worker.
+  web:
+    <<: *locked
+    build: { context: ., dockerfile: services/web/Dockerfile }
+    restart: unless-stopped
+    environment:
+      WEB_NAMES: ${WEB_NAMES:-}
+    # Opened to the college network only by setting WEB_BIND in .env
+    ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-443}:8443"]
+    networks: [front, outside]
+    volumes: ["${TLS_DIR:-tls}:/tls"]
+    depends_on: { api: { condition: service_healthy } }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+  # Every night, and at once if the last one was missed. Each backup is restored into a scratch database to check it.
+  backup: &backup
+    <<: *locked
+    build: { context: ., dockerfile: services/backup/Dockerfile }
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-attendance}
+      PGUSER: ${POSTGRES_USER:-attendance}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?Set BACKUP_PASSWORD in your .env file}
+      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-}
+    networks: [data]
+    volumes:
+      - images:/images:ro
+      - ${BACKUP_DIR:?Set BACKUP_DIR in your .env file to a folder outside OneDrive}:/backups
+    depends_on: { api: { condition: service_healthy } }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+  # Puts a backup back:  docker compose stop api vision;  docker compose run --rm restore NAME
+  restore:
+    <<: *backup
+    profiles: ["restore"]
+    restart: "no"
+    entrypoint: ["backup", "restore"]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - images:/images
+      - ${BACKUP_DIR:?Set BACKUP_DIR in your .env file to a folder outside OneDrive}:/backups:ro
+    depends_on: { db: { condition: service_healthy } }
+
+networks:
+  front: { internal: true }         # web server and backend
+  outside:                          # carries the web server's port
+
+volumes:
+  tls:

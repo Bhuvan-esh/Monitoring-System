@@ -10,11 +10,12 @@ attendance-prototype/
 ├── docs/architecture.md      original classroom design; the build specification replaces it where they differ
 ├── config/settings.yaml      thresholds, windows, light levels (no secrets)
 ├── .env.example              camera URL + DB password go in .env (never committed)
-├── docker-compose.yml        Postgres 16 + pgvector
+├── docker-compose.yml        all services; .dev.yml and .prod.yml add what differs
 ├── db/schema.sql             original tables, incl. the face embedding table and movement_event
 ├── db/migrations/            changes since then, applied when the API starts
 ├── services/
 │   ├── capture/              [1] RTSP → frames, camera health
+│   ├── web/, backup/         production only: HTTPS web server, encrypted nightly backups
 │   ├── vision/               [2]-[10] light, YOLO people, tracking, faces, embed, match, entry/exit
 │   └── marking/              [11] IN/OUT log per day and session (after each session)
 ├── api/                      FastAPI: sign-in, accounts, faculty, schedule, permissions events, alerts, live view; serves the dashboard
@@ -28,7 +29,8 @@ attendance-prototype/
 - **Backend, faces, gate crossings, events and alerts (Phases 1 to 4): built.** The limits under `faces:` in
   `config/settings.yaml` are starting values, and crossing accuracy has not been measured on a gate recording yet.
 - **Dashboard (Phase 5): connected to the real backend.** There is no sample data left.
-- The real camera has not been connected yet (Phase 7). The production setup is Phase 6.
+- **Production setup (Phase 6): built.** Web server with HTTPS, separated networks, backups and restore.
+- The real camera has not been connected yet (Phase 7).
 - `services/marking/`: skeleton only, not used for faculty movement.
   Phases are in `docs/build-specification.md` section 19.
 
@@ -37,6 +39,7 @@ Docker Desktop must be running. Keep `.env` **outside OneDrive**, because it wil
 ```
 mkdir $HOME\fpf-private
 copy .env.example $HOME\fpf-private\.env      # then set POSTGRES_PASSWORD and WORKER_SECRET in it
+                                               # COMPOSE_FILE in it chooses development (as it stands) or production
 $env:COMPOSE_ENV_FILES = "$HOME\fpf-private\.env"   # needed in every new PowerShell window
 
 docker compose up -d --build api vision    # the first start of vision downloads the face models (276 MB)
@@ -51,6 +54,47 @@ address, not as a file or from another port, because the sign-in belongs to it. 
 - Postgres keeps the password from its first start. Changing it in `.env` later does not change it there.
 - `docker compose down` keeps the data. `docker compose down -v` deletes it.
 
+## Production
+Development and production use the same data; only one runs at a time. Production differs in this:
+
+| | Development | Production |
+|---|---|---|
+| Address | http://127.0.0.1:8000 | https://localhost |
+| Open ports | backend and database, this computer only | web server only; this computer only until `WEB_BIND` says otherwise |
+| Backups | none | every night, encrypted, each one checked by restoring it |
+| Containers | normal | read-only, no extra rights, one JSON object per log line |
+
+1. In `.env`, set `COMPOSE_FILE` to the production line, `BACKUP_PASSWORD` (at least 20 random letters and digits) and
+   `BACKUP_DIR` (a folder outside OneDrive, better on another disk). **Keep a copy of `BACKUP_PASSWORD` somewhere else.**
+   Without it no backup can be opened.
+2. Run `docker compose up -d --build --remove-orphans --wait`. It waits until the first backup is made and checked.
+3. Open https://localhost. The server made its own certificate, so the browser warns the first time. For a college
+   certificate, put `fpf.crt` and `fpf.key` in a folder and name it in `TLS_DIR`.
+
+**Opening it to the college network** is a decision for the college. Set `WEB_BIND=0.0.0.0` and the computer's address in
+`WEB_NAMES`, run the command from step 2 again, and allow the port in the Windows firewall. The database, the camera and
+the worker's addresses stay closed.
+
+**After a power cut** everything starts again with Docker. Docker Desktop must be set to start when you sign in to
+Windows. Crossings that were not sent yet wait in the `outbox` volume.
+
+**Backups** hold the database and the event pictures. `.env` is not in them. A backup on the same disk does not help if
+that disk fails. If one is missed because the computer was off, it is made at the next start. **Settings** shows the last
+one, and an alert is raised after 36 hours without a good one. None is ever deleted until `BACKUP_KEEP_DAYS` is set; the
+college has to decide this, because face data deleted in the dashboard stays in older backups until they are deleted.
+```
+docker compose exec backup backup now       # one now
+docker compose exec backup backup list
+```
+**Putting one back.** On a new computer, first do steps 1 and 2 with the same `BACKUP_PASSWORD` and `BACKUP_DIR`.
+```
+docker compose stop api vision backup
+docker compose run --rm restore NAME        # a name from the list
+docker compose up -d --wait
+```
+The database from before is kept as `attendance_before_...`. Everyone has to sign in again, and everything recorded
+since the backup is missing. Afterwards, delete again any face data that was deleted since that backup.
+
 ## Test the backend
 ```
 docker compose run --rm --build tests
@@ -58,6 +102,8 @@ docker compose run --rm --build vision-tests
 ```
 The tests use their own database (`attendance_test`) and never touch the real one. The browser tests in `tests/web`
 need Chromium and are run by hand; the first lines of `tests/web/test_pages.py` say how.
+`python tests/end_to_end/production.py` starts a second, empty production system beside the real one, stops it without
+warning in the middle of storing crossings, loses its data, restores a backup and then deletes it all again.
 
 ## Enrol faces and try matching
 Only people who have agreed in writing. Keep the photos outside OneDrive and Git:
@@ -71,7 +117,7 @@ python scripts/enrol_batch.py       # checks and enrols the first folder
 python scripts/try_matching.py      # says who is in each photo of the second folder; stores nothing
 docker compose exec api python -m api.measure_matching    # compares the enrolled photos with each other
 ```
-Photos are checked in memory. The database keeps only the embedding, and no address returns it. If the face
+Both scripts use the development address; in production enrol people on the dashboard. Photos are checked in memory. The database keeps only the embedding, and no address returns it. If the face
 model changes, enrol the photos again.
 
 ## Record crossings from the camera
@@ -113,7 +159,7 @@ inside the college, and put them in the second command. It lists the crossings w
 Browsers cannot play `rtsp://`. The vision worker passes on the pictures it has analysed (`/api/live/1.mjpg`) with the
 boxes and names beside them (`WS /api/live/1/tracks`). Names are looked up only while somebody watches, and nothing of
 the live view is stored. `live.playback` in `config/settings.yaml` can name `webrtc` or `hls` instead, for the optional
-MediaMTX bridge (`docker compose --profile media up -d media`), which has not been tried with the real camera.
+MediaMTX bridge (development only, `docker compose --profile media up -d media`), which has not been tried with the real camera.
 `python scripts/live_view.py` shows the camera without the vision worker: save `http://127.0.0.1:8890/cam1.mjpg`
 under **Cameras**, "Try another stream".
 
