@@ -1,9 +1,9 @@
 FROM python:3.13-slim AS base
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MODEL_DIR=/models
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MODEL_DIR=/models ORT_DISABLE_TELEMETRY=1
 COPY services/vision/requirements.txt services/vision/requirements.txt
 RUN pip install --no-cache-dir -r services/vision/requirements.txt
-RUN useradd --system app && mkdir /models && chown app /models
+RUN useradd --system app && mkdir /models /outbox && chown app /models /outbox
 COPY config/settings.yaml config/settings.yaml
 COPY services services
 USER app

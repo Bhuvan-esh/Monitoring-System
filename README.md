@@ -30,7 +30,9 @@ attendance-prototype/
 - **Face enrolment and matching (Phase 2): built, not yet measured on real faces.** The limits under `faces:` in
   `config/settings.yaml` are starting values.
 - **Dashboard (`web/`): built**, still running on sample data.
-- Everything else: skeleton only. Stage files describe their job; no logic yet.
+- `api/`, `services/capture/` and `services/vision/`: working (accounts, faculty, schedule, permissions, enrolment, gate
+  crossings, events, sessions, alerts). The dashboard is not connected to them yet and shows sample data.
+- `services/marking/`: skeleton only, not used for faculty movement.
   Phases are in `docs/build-specification.md` section 19.
 
 ## Run the dashboard
@@ -78,6 +80,17 @@ docker compose exec api python -m api.measure_matching    # compares the enrolle
 ```
 Photos are checked in memory. The database keeps only the embedding, and no address returns it. If the face
 model changes, enrol the photos again.
+
+## Record crossings from the camera
+The vision worker watches the camera only when `CAMERA_LIVE=true` is in `.env`. Do this after `scripts/test_stream.py`
+works on the college network, then run `docker compose up -d vision`. Nothing is counted until an administrator has set
+the gate line (`PUT /api/settings/movement`; drawing it on the dashboard follows with the dashboard connection).
+If the backend is away, crossings wait in the `outbox` volume. After a refused login the worker waits until it is
+started again, because the camera can lock the account.
+
+Pictures are kept in the `images` volume and unsent crossings in `outbox`, both inside Docker and outside OneDrive. The
+disk itself must be encrypted (BitLocker on Windows). How long pictures are kept is under `retention` in
+`config/settings.yaml`; 7 days for unreviewed ones is a proposal the college has to confirm.
 
 ## Count gate crossings in a recording
 Shows whether the camera view and the gate line work. It names nobody and stores nothing in the database.

@@ -88,6 +88,7 @@ def ensure() -> dict[str, Path]:
 
 def open_model(path: Path):
     """The model, ready to run on the CPU."""
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"      # before the import: it reports usage to Microsoft otherwise
     import onnxruntime
     options = onnxruntime.SessionOptions()
     options.log_severity_level = 3     # errors only: it warns for every picture that is not 640 x 640

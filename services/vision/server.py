@@ -1,6 +1,8 @@
 """The vision worker's internal address, for the backend only (spec 11.9). It has no database access and
 opens no port on the computer. Every call needs the shared WORKER_SECRET.
 
+It also runs the camera pipeline (worker.py) in the background.
+
     POST /embed    one photo as the request body -> quality checks and, if it passes, its embedding
 """
 import hmac
@@ -14,7 +16,7 @@ import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from . import enrol_photo
+from . import count_crossings, enrol_photo, worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -27,7 +29,11 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Set WORKER_SECRET to at least 32 characters")
     app.state.settings = yaml.safe_load((ROOT / "config" / "settings.yaml").read_text(encoding="utf-8"))
     app.state.models = await run_in_threadpool(enrol_photo.load, app.state.settings)
+    faces = app.state.models
+    app.state.worker = worker.from_environment(lambda settings, line: count_crossings.build(settings, line, faces))
+    app.state.worker.start()
     yield
+    await run_in_threadpool(app.state.worker.stop)
 
 
 app = FastAPI(title="Vision worker", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

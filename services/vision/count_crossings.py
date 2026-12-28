@@ -186,9 +186,9 @@ def main() -> int:
     return 0
 
 
-def build(settings: dict, line: GateLine | None) -> Pipeline:
-    """The pipeline with the real models."""
-    face_finder, embedder = enrol_photo.load(settings)
+def build(settings: dict, line: GateLine | None, faces=None) -> Pipeline:
+    """The pipeline with the real models. `faces` are the face models, if they are loaded already."""
+    face_finder, embedder = faces or enrol_photo.load(settings)
     people = models.open_model(models.ensure_people())
     # People near the gate are searched one by one, so a small square is enough and much faster.
     near = FaceFinder(face_finder.session, settings["faces"]["min_detection_score"], 320)

@@ -1,13 +1,10 @@
-"""Approved leave, official duty, other permission and emergencies (spec 6.4 and 11.5).
-
-Phase 4 adds the change of earlier RESTRICTED_EXIT events when an approval arrives late.
-"""
+"""Approved leave, official duty, other permission and emergencies (spec 6.4 and 11.5)."""
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from .. import db
+from .. import db, sessions
 from ..auth import Approver
 
 router = APIRouter(prefix="/permissions", tags=["permissions"])
@@ -83,6 +80,7 @@ def decide(permission_id: int, body: Decision, user: Approver):
     # A pending request can go any way; an approval can still be cancelled; nothing else reopens.
     allowed_from = ["pending", "approved"] if body.decision == "cancelled" else ["pending"]
     with db.transaction() as conn:
+        sessions.lock(conn)      # a crossing sees this decision completely or not at all
         conn.execute("select 1 from movement_permission where id = %s for update", (permission_id,))
         before = fetch(conn, permission_id)
         if before["status"] not in allowed_from:
@@ -92,4 +90,6 @@ def decide(permission_id: int, body: Decision, user: Approver):
             (body.decision, user["id"], body.note, permission_id))
         db.audit(conn, user, f"permission_{body.decision}", "movement_permission", permission_id,
                  before=before["status"], note=body.note)
+        if body.decision == "approved":
+            sessions.approve_late(conn, before, user)
         return fetch(conn, permission_id)

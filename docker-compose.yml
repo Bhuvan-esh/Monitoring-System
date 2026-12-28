@@ -28,17 +28,23 @@ services:
       WORKER_SECRET: ${WORKER_SECRET:?Set WORKER_SECRET in your .env file}
     ports: ["127.0.0.1:8000:8000"]
     networks: [data, pipeline]
+    volumes: ["images:/images"]      # event pictures, inside Docker and so outside OneDrive
     depends_on: { db: { condition: service_healthy } }
 
   # Finds faces and turns them into embeddings. It has no way to reach the database and opens no port.
-  # The first start downloads the face models (276 MB).
+  # The first start downloads the face models (276 MB). It reads the camera only with CAMERA_LIVE=true.
   vision:
     build: { context: ., dockerfile: services/vision/Dockerfile, target: app }
     restart: unless-stopped
     environment:
       WORKER_SECRET: ${WORKER_SECRET:?Set WORKER_SECRET in your .env file}
+      CAMERA_LIVE: ${CAMERA_LIVE:-false}
+      CAMERA_SOURCE: ${CAMERA_SOURCE:-}
+      CAMERA_USERNAME: ${CAMERA_USERNAME:-}
+      CAMERA_PASSWORD: ${CAMERA_PASSWORD:-}
     networks: [pipeline]
-    volumes: ["models:/models"]
+    volumes: ["models:/models", "outbox:/outbox"]   # outbox: crossings the backend has not confirmed yet
+    stop_grace_period: 30s
 
   # Backend and database tests, in a separate database:  docker compose run --rm --build tests
   tests:
@@ -81,5 +87,7 @@ networks:
   pipeline:
 
 volumes:
+  images:
   models:
+  outbox:
   pgdata:

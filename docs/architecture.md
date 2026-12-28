@@ -270,7 +270,20 @@ Movement comes from YOLO person boxes + ByteTrack tracks, never from pixel motio
 - Settings are under `track` and `movement` in `config/settings.yaml`. The line itself is stored in the database.
 
 Status: works on recordings with `python -m services.vision.count_crossings` (README). Not yet measured on the real
-gate. Events are stored from Phase 4 on.
+gate.
+
+**What happens to a crossing** (build specification, sections 4 to 8 and 17):
+1. `services/vision/worker.py` writes it to the outbox volume, then sends it to `POST /internal/crossings`, oldest first.
+2. `api/sessions.py` stores it once, finds out who it was, applies `api/policy.py` with the schedule and permissions of
+   that moment, and works out the session and the alerts. All of it in one transaction.
+3. Pictures go to the `images` volume, but never for someone who is not registered.
+4. A session is always worked out from the person's events of that day (`rebuild`). A review changes the event, and the
+   session follows. A crossing that arrives after a later one changes nothing until it is reviewed.
+5. `api/jobs.py` runs every 30 seconds: camera alerts, the end of the day, and deleting old pictures.
+
+Choices the specification left open: an exit during a break that is not a break exit closes the session and asks for a
+review; a special working day has the usual breaks of its weekday (`college.special_day_breaks`); cancelling a
+permission does not change exits it already covered.
 
 ## 13. Left open
 

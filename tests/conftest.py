@@ -24,7 +24,7 @@ def test_database():
         conn.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(TEST_DB)))
         conn.execute(sql.SQL("create database {}").format(sql.Identifier(TEST_DB)))
     from api.migrate import migrate
-    assert migrate() == ["0001_movement_monitoring.sql"]
+    assert migrate() == ["0001_movement_monitoring.sql", "0002_events_and_camera_state.sql"]
     yield
 
 

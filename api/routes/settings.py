@@ -1,13 +1,9 @@
-"""Settings for the dashboard, the gate line, and what the vision worker needs to know (spec 5.2, 11.6 and 11.9).
+"""Settings for the dashboard, and the gate line (spec 5.2 and 11.8).
 Defaults come from config/settings.yaml. The gate line is stored in the setting table."""
-import hashlib
-import hmac
-import json
 import math
-import os
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -16,7 +12,6 @@ from ..auth import Admin, Viewer
 from ..config import settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
-internal = APIRouter(prefix="/internal", tags=["vision worker"])
 
 Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
@@ -72,19 +67,3 @@ def set_movement(body: Movement, admin: Admin):
                 (Jsonb(line), admin["username"]))
             db.audit(conn, admin, "gate_line_changed", "setting", None, before=before, after=line)
         return current(conn)["movement"]
-
-
-def from_worker(x_worker_secret: Annotated[str, Header()] = "") -> None:
-    secret = os.environ.get("WORKER_SECRET", "")
-    if len(secret) < 32 or not hmac.compare_digest(x_worker_secret.encode(), secret.encode()):
-        raise HTTPException(401, "Wrong worker secret")
-
-
-@internal.get("/config", dependencies=[Depends(from_worker)])
-def worker_config():
-    """What the worker needs, with a version that changes whenever any of it does."""
-    with db.transaction() as conn:
-        merged = current(conn)
-    config = {key: merged[key] for key in ("capture", "light", "detect", "track", "faces", "movement")}
-    version = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
-    return {"version": version, "settings": config}

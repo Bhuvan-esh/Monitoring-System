@@ -16,7 +16,7 @@ COPY tests tests
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", "--ignore=tests/vision"]
 
 FROM base AS app
-RUN useradd --system app
+RUN useradd --system app && mkdir /images && chown app /images
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]

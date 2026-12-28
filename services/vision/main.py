@@ -3,8 +3,7 @@
 light -> people -> tracks -> gate line -> faces near the line -> best three -> embeddings -> crossing message
 
 It names nobody and knows no database: the backend decides who crossed. The command
-`python -m services.vision.count_crossings` runs it on a recording. Running it on the live camera starts with
-Phase 4, when the backend can receive crossings.
+`python -m services.vision.count_crossings` runs it on a recording, and worker.py on the live camera.
 """
 import base64
 import time
@@ -26,7 +25,7 @@ from .track import ByteTracker, Track
 
 HEAD = 0.4                 # the top share of a person box where the face is looked for
 NEAR_LINE = 3.0            # faces are looked for within this many body heights of the line
-SEARCHES_PER_FRAME = 2     # finding a face is slow, so people near the line take turns
+SEARCHES_PER_FRAME = 1     # finding a face takes about 70 ms on the laptop, so people near the line take turns
 
 
 @dataclass
@@ -37,6 +36,7 @@ class Crossing:
     light: str
     snapshot: np.ndarray | None  # cropped to this person, with other faces hidden
     faces: list[tuple[SeenFace, np.ndarray]] = field(default_factory=list)   # best first, with embeddings
+    together_with: tuple[int, ...] = ()           # tracks seen in the same frame, so certainly other people
     key: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property
@@ -47,7 +47,8 @@ class Crossing:
         """What is sent to the backend (spec 4 step 9)."""
         return {
             "key": self.key, "camera_id": camera_id, "at": self.at.isoformat(), "direction": self.direction,
-            "rule": "door_line", "track_id": self.track_id, "light": self.light, "model_version": models.VERSION,
+            "rule": "door_line", "track_id": self.track_id,
+            "together_with": list(self.together_with)[:200], "light": self.light, "model_version": models.VERSION,
             "snapshot": _jpeg(self.snapshot),
             "faces": [{"embedding": [round(float(v), 6) for v in vector], "face_px": f.face_px,
                        "sharpness": round(f.sharpness, 1), "light": f.light, "crop": _jpeg(f.aligned)}
@@ -115,6 +116,15 @@ class Pipeline:
         self.light = "BRIGHT"
         self.frames, self.spent = 0, defaultdict(float)    # for measuring speed
 
+    def change(self, settings: dict, line: GateLine | None) -> None:
+        """Use new settings from the next frame on. People keep their tracks, but a new line starts afresh."""
+        moved = line != self.line
+        self.settings, self.line = settings, line
+        self.tracker.lost_after_s = settings["track"]["lost_after_s"]
+        if moved:
+            for t in self.tracker.tracks:
+                t.data.pop("passage", None)
+
     def _timed(self, name: str, call, *args):
         start = time.perf_counter()
         try:
@@ -133,6 +143,8 @@ class Pipeline:
         boxes, scores = self._timed("people", self.people.find, image)
         self.visible = self._timed("tracking", self.tracker.update, boxes, scores, clear, now)
         around = {t.id: t.box for t in self.visible}
+        for t in self.visible:
+            t.data.setdefault("others", set()).update(around.keys() - {t.id})
         if self.line:
             for t in self.visible:
                 self._watch_line(t, image, around, now, width, height)
@@ -189,5 +201,6 @@ class Pipeline:
             chosen = best(t.data.get("faces", []), crossing.moment - limits["faces_before_s"],
                           crossing.moment + limits["faces_after_s"], limits["faces_kept"])
             crossing.faces = [(f, self._timed("embedding", self.embedder.embed, f.aligned)) for f in chosen]
+            crossing.together_with = tuple(sorted(t.data.get("others", ())))
             done.append(crossing)
         return done

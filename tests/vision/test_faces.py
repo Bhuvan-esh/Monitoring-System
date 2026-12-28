@@ -105,7 +105,7 @@ def test_a_good_photo_gets_an_embedding_and_a_bad_one_does_not():
     assert "too small" in for_the_gate["problems"][0] and len(for_the_gate["embedding"]) == 512
 
 
-def test_the_worker_needs_its_secret(monkeypatch):
+def test_the_worker_needs_its_secret(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from services.vision.server import app
     monkeypatch.setattr(enrol_photo, "load", lambda _: (Finder(200), Embedder()))
@@ -113,6 +113,8 @@ def test_the_worker_needs_its_secret(monkeypatch):
     with pytest.raises(RuntimeError), TestClient(app):
         pass
     monkeypatch.setenv("WORKER_SECRET", "s" * 32)
+    monkeypatch.setenv("OUTBOX_DIR", str(tmp_path))
+    monkeypatch.setenv("BACKEND_URL", "http://127.0.0.1:9")      # nothing answers there
     with TestClient(app) as c:
         assert c.post("/embed", content=PNG).status_code == 401
         head = {"X-Worker-Secret": "s" * 32}

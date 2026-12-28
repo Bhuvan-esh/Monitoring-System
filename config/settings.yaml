@@ -3,6 +3,16 @@
 
 college:
   timezone: Asia/Kolkata    # working hours and breaks are entered in this zone; the database stores UTC
+  special_day_breaks: weekday   # special working days: "weekday" = the usual breaks of that weekday, "none" = no breaks
+
+camera:                     # the one gate camera; its address and login are in .env
+  name: Gate camera
+  location: Main gate
+  offline_after_s: 60       # alert after this long without a picture
+
+retention:                  # days; null = keep until the college decides (build specification 16.5)
+  unreviewed_images_days: 7 # pictures of crossings nobody was named for. Proposed, not yet confirmed by the college
+  images_days: null         # pictures of identified crossings
 
 auth:                       # dashboard sign-in
   session_hours: 12         # sign in again after this long
@@ -59,3 +69,5 @@ movement:                   # stage 7, crossing the gate line
   faces_before_s: 5.0       # faces seen this long before the crossing are used
   faces_after_s: 2.0        # and this long after it
   faces_kept: 3
+  repeat_within_s: 30       # the same person in the same direction again within this time is one crossing
+  day_end_wait_h: 6         # close the day this long after midnight even if the vision worker is silent
