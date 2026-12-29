@@ -158,7 +158,7 @@ proposed accuracy targets.
 pictures per second with an empty gate, 5.1 to 5.9 with three simulated people. The target is 5, so there is little room.
 From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10. The gate camera sends 1920 × 1080 in H.265
 at 15 pictures per second; the system analyses 5 of them. After an outage
-of a stand-in camera the picture was back within 10 to 16 seconds; the target is 60.
+of a stand-in camera the picture was back within 20 to 22 seconds; the target is 60.
 
 ## Still open
 - **Nobody has crossed the line at the real gate yet.** Whether the camera's position shows faces well enough is unknown.
