@@ -1,38 +1,190 @@
-# Camera Attendance Prototype
+# Faculty Movement Monitoring System
 
-Face-recognition attendance from a fixed IP camera. See `docs/architecture.md` for the design.
+A camera at the college gate, face recognition, and a dashboard that shows when each registered faculty member came in
+and went out. One gate and one camera for now. It runs on a single computer with Docker; no cloud service is involved.
+
+It records movements and asks people to look at unusual ones. It never opens, closes or blocks a gate, and an alert is a
+request for review, not a finding of misconduct.
+
+**Contents:** [What is built](#what-is-built) · [Architecture](#architecture) · [Phases](#phases) ·
+[Still open](#still-open) · [Layout](#layout) · [Run the system](#run-the-system) · [Production](#production) ·
+[Tests](#tests) · [Enrol faces](#enrol-faces-and-try-matching) · [Connect the camera](#connecting-the-camera) ·
+[Dashboard pages](#dashboard-pages)
+
+> **Status:** Phases 1 to 6 are built and tested. The real gate camera has not been connected yet, and how accurately the
+> system works at the gate has not been measured. It must not be relied on for decisions about people before that.
+
+## What is built
+
+| Part | What it does |
+|---|---|
+| **Faculty records** | Faculty ID, name, department, designation, consent, active or not |
+| **Face enrolment** | 3 to 6 photos per person, from files or the camera. Blurred, small or mismatched photos are refused. Only the numerical face template is stored, not the photo |
+| **Recognition** | Names a person only when the match is close enough and clearly ahead of the second-best person. Everyone else stays unidentified |
+| **Gate crossings** | Follows people through the picture and counts a crossing when their feet pass a line drawn across the gate, with its direction |
+| **Events and sessions** | Turns each crossing into one of six event types, using the timetable, breaks and permissions, and joins them into stays |
+| **Permissions** | Leave, official duty and other permitted exits, requested and approved in the dashboard. A late approval corrects the event |
+| **Alerts and reviews** | Exits in restricted hours, contradictory movements, late returns, camera faults, missing backups. Every decision is logged with who made it |
+| **Dashboard** | Eleven pages after sign-in, with live picture, boxes and names, history, exports and settings. Works without internet access |
+| **Accounts** | Viewer, approver and administrator. The backend checks the role on every request |
+| **Production setup** | HTTPS, separated networks, locked-down containers, encrypted nightly backups that are checked by restoring them |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    camera(["Gate camera"]) -- "RTSP video" --> vision
+    browser(["Browser"]) -- "HTTPS" --> web
+
+    subgraph computer ["One computer, Docker Compose"]
+        web["<b>web</b><br/>nginx: dashboard files<br/>and way to the API"]
+        api["<b>api</b><br/>FastAPI: identity, rules,<br/>events, sign-in"]
+        vision["<b>vision</b><br/>finds and follows people,<br/>finds faces"]
+        db[("<b>db</b><br/>PostgreSQL<br/>with pgvector")]
+        backup["<b>backup</b><br/>nightly, encrypted"]
+        images[/"event pictures"/]
+        outbox[/"outbox: crossings<br/>not yet confirmed"/]
+    end
+
+    web --> api
+    vision -- "crossings, status<br/>(shared secret)" --> api
+    api -- "photo checks, live picture" --> vision
+    api --> db
+    api --> images
+    vision --> outbox
+    db --> backup
+    images --> backup
+```
+
+`web` and `backup` run in production only. In development the API serves the dashboard itself.
+
+**Who can reach what.** The services are on separate private networks. The vision worker cannot reach the database, the
+database has no way to the internet, and the web server reaches only the API.
+
+| Network | Services | Way out |
+|---|---|---|
+| `data` | db, api, backup | none |
+| `pipeline` | api, vision | none |
+| `camera` | vision | to the camera, and once to download the models |
+| `front` (production) | web, api | none |
+| `outside` (production) | web | the one open port |
+
+### From the camera to an event
+
+```mermaid
+sequenceDiagram
+    participant C as Camera
+    participant V as Vision worker
+    participant O as Outbox (disk)
+    participant A as API
+    participant D as Database
+    C->>V: pictures, 5 analysed per second
+    V->>V: light, people (YOLO), tracks (ByteTrack), gate line
+    V->>V: best 3 faces near the line, face templates (InsightFace)
+    V->>O: crossing saved to disk
+    O->>A: oldest first, one at a time
+    A->>D: compare with enrolled faces (pgvector)
+    A->>A: timetable, breaks, permissions, present session
+    A->>D: event, session and alert, all or none
+    A-->>O: confirmed, copy deleted
+```
+
+- **The vision worker names nobody.** It sends what it saw, and the backend decides who it was and what it means.
+- **No crossing is lost when a part stops.** It waits in the outbox until the backend confirms it, and a unique key keeps
+  it from being stored twice.
+- **A track number is not an identity.** It lasts only while a person is in the picture.
+
+### What a crossing becomes
+
+| Direction | Situation | Event |
+|---|---|---|
+| In | Not recorded inside | `CHECK_IN` |
+| In | Out on a break | `BREAK_RETURN`; after the break has ended, also an alert |
+| Out | With an approved permission | `AUTHORISED_EXIT` |
+| Out | During a break | `BREAK_EXIT` |
+| Out | In working hours, without permission | `RESTRICTED_EXIT` and an alert |
+| Out | Outside working hours | `CHECK_OUT` |
+
+A crossing that contradicts the one before it, such as leaving twice, is stored and sent for review. Without a timetable
+an exit gets no type. The camera's own record, its direction and time, is never changed by a review.
+
+### Technology
+
+| Task | Used |
+|---|---|
+| Finding people | YOLO11n on ONNX Runtime |
+| Following people | ByteTrack, own implementation |
+| Faces and templates | SCRFD and ArcFace from InsightFace `buffalo_l`, 512 numbers per face, on the processor |
+| Backend | Python 3.13, FastAPI |
+| Database | PostgreSQL 16 with pgvector |
+| Dashboard | HTML and JavaScript, Tailwind styles stored locally |
+| Web server, backups | nginx; `pg_dump` and GnuPG (AES-256) |
+
+**Licences.** `buffalo_l` is for non-commercial research only, and YOLO11 is under AGPL-3.0. Check both before any use
+beyond this college project.
+
+### Protecting people's data
+- Nobody is enrolled or named without recorded consent. Deleting face data takes effect at once and is
+  logged; backups made earlier still hold it until they are deleted.
+- The API never returns a face template. Photos used for enrolment are checked in memory and not kept.
+- People who are not registered are only counted. Their picture and template are deleted straight away.
+- In event pictures, other people's faces are made unrecognisable.
+- Passwords and the camera login are in a `.env` file outside the project folder. They are not in this repository.
+- There is no default account. Passwords are stored as hashes, and five wrong attempts lock a name for 15 minutes.
+
+## Phases
+
+| Phase | Content | State |
+|---|---|---|
+| Preparation | Audit of the original dashboard, gap report, specification | Done |
+| 1 | Database, migrations, sign-in, roles, faculty, timetable and permission APIs | Done |
+| 2 | Face enrolment, quality checks, templates, matching | Built. Right on a first small set of real photos; error rates not measured |
+| 3 | Finding and following people, gate line, direction | Built. Tested with made-up movements only, no gate recording yet |
+| 4 | Six event types, sessions, alerts, reviews, outbox | Done |
+| 5 | Dashboard on the real backend, sign-in, live view, accounts | Done |
+| 6 | Production setup, network separation, backup and restore | Done. A real power cut has not been tried |
+| 7 | The real camera: connection, position, gate line, light, thresholds | **Next.** Needs the college network |
+| 8 | Whole system at the real gate: every event type, late approval, outage | Not started |
+
+`docs/build-specification.md` says in section 19 what each phase must show before it counts as complete, and in 18.8 the
+proposed accuracy targets.
+
+**Measured so far**, on the laptop it runs on (Intel i5-13420H, no graphics card), with noise pictures of 1920 × 1080: 27 to 37
+pictures per second with an empty gate, 5.1 to 5.9 with three simulated people. The target is 5, so there is little room.
+From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10.
+
+## Still open
+- **The real camera has never been connected.** Its stream, position and light are unknown.
+- **Accuracy at the gate is unmeasured.** It needs a recording from the gate with crossings counted by eye, and at least 300
+  face checks. The limits under `faces:` in `config/settings.yaml` are starting values.
+- **Leaving faces may not be visible.** People walking away show their backs. Such exits stay unidentified.
+- **A photo held up to the camera is not recognised as a photo.** There is no liveness check.
+- **Other gates are not covered,** so the records are never complete proof of presence or absence.
+- **The college has to decide:** the timetable, who approves permissions, how long records, pictures and backups are kept
+  (7 days for unreviewed pictures is only a proposal), the privacy notice and consent process, and whether to open the
+  dashboard to its network.
 
 ## Layout
 
 ```
-attendance-prototype/
-├── docs/build-specification.md  what is being built, phase by phase (read first)
-├── docs/architecture.md      original classroom design; the build specification replaces it where they differ
-├── config/settings.yaml      thresholds, windows, light levels (no secrets)
-├── .env.example              camera URL + DB password go in .env (never committed)
-├── docker-compose.yml        all services; .dev.yml and .prod.yml add what differs
-├── db/schema.sql             original tables, incl. the face embedding table and movement_event
-├── db/migrations/            changes since then, applied when the API starts
+├── docs/build-specification.md   what is being built, phase by phase (read first)
+├── docs/architecture.md          the original classroom design; the specification replaces it where they differ
+├── config/settings.yaml          limits, times and light levels (no secrets)
+├── .env.example                  passwords and camera address go in a copy of this, outside the project
+├── docker-compose.yml            all services; .dev.yml and .prod.yml add what differs
+├── db/                           original tables, and the changes since then (applied when the API starts)
+├── api/                          FastAPI: identity, rules, events, sign-in, permissions, live view
 ├── services/
-│   ├── capture/              [1] RTSP → frames, camera health
-│   ├── web/, backup/         production only: HTTPS web server, encrypted nightly backups
-│   ├── vision/               [2]-[10] light, YOLO people, tracking, faces, embed, match, entry/exit
-│   └── marking/              [11] IN/OUT log per day and session (after each session)
-├── api/                      FastAPI: sign-in, accounts, faculty, schedule, permissions events, alerts, live view; serves the dashboard
-├── tests/                    backend, database, vision and browser tests
-├── web/                      the dashboard: plain HTML and JavaScript, no build step except the styles
-├── data/crops/               face crops (evidence), not committed
-└── scripts/                  one-off tools (camera test, live view, enrol photos, try matching)
+│   ├── capture/                  camera or recording → pictures, reconnecting
+│   ├── vision/                   light, people, tracks, gate line, faces, templates, outbox
+│   ├── web/                      production web server
+│   ├── backup/                   encrypted backups and restore
+│   └── marking/                  from the original classroom design, not used
+├── web/                          the dashboard
+├── tests/                        backend, database, vision, browser and whole-system tests
+├── scripts/                      camera test, live view, enrol photos, try matching
+└── data/crops/                   empty; pictures are kept inside Docker
 ```
-
-## Status
-- **Backend, faces, gate crossings, events and alerts (Phases 1 to 4): built.** The limits under `faces:` in
-  `config/settings.yaml` are starting values, and crossing accuracy has not been measured on a gate recording yet.
-- **Dashboard (Phase 5): connected to the real backend.** There is no sample data left.
-- **Production setup (Phase 6): built.** Web server with HTTPS, separated networks, backups and restore.
-- The real camera has not been connected yet (Phase 7).
-- `services/marking/`: skeleton only, not used for faculty movement.
-  Phases are in `docs/build-specification.md` section 19.
 
 ## Run the system
 Docker Desktop must be running. Keep `.env` **outside OneDrive**, because it will hold passwords. In PowerShell:
@@ -95,7 +247,7 @@ docker compose up -d --wait
 The database from before is kept as `attendance_before_...`. Everyone has to sign in again, and everything recorded
 since the backup is missing. Afterwards, delete again any face data that was deleted since that backup.
 
-## Test the backend
+## Tests
 ```
 docker compose run --rm --build tests
 docker compose run --rm --build vision-tests
@@ -185,9 +337,3 @@ again after using a new Tailwind class.
 
 The dashboard records **times only**: no attendance percentage, no present, absent or late. "Not seen" is never shown
 as absent. People who are not registered are only counted.
-
-## Still open (architecture §13)
-- Snapshot only, or a short clip too, per entry/exit event?
-- Which camera controls (ONVIF) the dashboard needs, and who may use them. Not built.
-- The marking rules, if attendance outcomes come back into scope.
-- YOLO model size for CPU-only running.

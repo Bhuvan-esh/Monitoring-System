@@ -1,9 +1,12 @@
 # Services
 
-| Folder | Stages | Runs |
+| Folder | What it does | Runs |
 |---|---|---|
-| `capture/` | [1] RTSP → frames, camera health | continuously |
-| `vision/` | [2]–[10] light, YOLO people, ByteTrack, faces, gates, select, embed, match, sighting, plus entry/exit | continuously |
-| `marking/` | [11] IN/OUT log per day and session (§12 scope change) | after each session |
+| `capture/` | Camera or recording → pictures, reconnecting | continuously, inside the vision worker |
+| `vision/` | Light, people, tracks, gate line, faces, templates, outbox, live picture | continuously |
+| `web/` | HTTPS web server | production only |
+| `backup/` | Encrypted backups and restore | nightly, production only |
+| `marking/` | From the original classroom design | not used, no logic |
 
-Each stage is its own file so it can be tested and swapped on its own. Skeleton only.
+`vision/match.py` and `vision/sighting.py` are also left from the original design and hold no logic: matching happens in
+`api/identify.py`. Each stage is its own file so that it can be tested and swapped on its own.

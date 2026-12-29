@@ -966,7 +966,9 @@ Every number in this table is **Proposed**. None has been measured or agreed. S 
 |---|---|
 | Repository audit and gap report | **Complete** (21.1) |
 | Architecture | Written; this specification builds on it |
-| Phases 1 to 8 | Not started |
+| Phases 1 to 6 | Built; `README.md` says what is still unmeasured |
+| Phase 7 | Next, needs the real camera |
+| Phase 8 | Not started |
 
 ## PHASE 1 – Database and Backend
 
