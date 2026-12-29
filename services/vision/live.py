@@ -37,6 +37,7 @@ class LiveView:
         self._jpeg: tuple[int, bytes] | None = None
         self._faces: dict[int, object] = {}              # track -> its best recent face
         self._names: dict[int, tuple[str, float]] = {}
+        self._unrecognised: set[int] = set()             # tracks whose newest face belongs to nobody registered
         self._asked: dict[int, tuple[float, float]] = {}  # track -> when it was last asked about, and the face's time
 
     def show(self, image, light: str, tracks) -> None:
@@ -66,7 +67,7 @@ class LiveView:
     def people(self, shown: Shown) -> dict:
         height, width = shown.image.shape[:2]
         with self._lock:
-            names = dict(self._names)
+            names, unrecognised = dict(self._names), set(self._unrecognised)
         here = {track for track, *_ in shown.boxes}
         # Two people in one picture cannot be the same person: the weaker match loses the name.
         best: dict[str, int] = {}
@@ -76,7 +77,7 @@ class LiveView:
         kept = set(best.values())
         return {"w": width, "h": height, "light": shown.light, "tracks": [
             {"id": track, "x": x, "y": y, "w": w, "h": h, "name": names[track][0] if track in kept else None,
-             "score": round(names[track][1], 3) if track in kept else None} for track, x, y, w, h in shown.boxes]}
+             "score": round(names[track][1], 3) if track in kept else None, "unrecognised": track in unrecognised} for track, x, y, w, h in shown.boxes]}
 
     async def new_pictures(self):
         """Every new picture while somebody watches. Ends when the camera falls silent."""
@@ -101,6 +102,7 @@ class LiveView:
             for kept in (self._names, self._asked):
                 for track in kept.keys() - {t for t, *_ in (self.shown.boxes if self.shown else ())}:
                     del kept[track]
+            self._unrecognised &= self._asked.keys()
             waiting = [t for t, face in here.items() if t not in self._names
                        and (t not in self._asked or (now - self._asked[t][0] >= NAME_AGAIN_AFTER and face.at > self._asked[t][1]))]
             if not waiting:
@@ -109,9 +111,12 @@ class LiveView:
             face = here[track]
             self._asked[track] = now, face.at
         answer = self._identify([float(v) for v in embedder.embed(face.aligned)], models.VERSION)
-        if answer["name"]:
-            with self._lock:
+        with self._lock:
+            self._unrecognised.discard(track)
+            if answer["name"]:
                 self._names[track] = answer["name"], answer["score"]
+            elif answer["result"] == "not_registered":
+                self._unrecognised.add(track)
         return True
 
     def name_people(self, embedder, stop: threading.Event) -> None:

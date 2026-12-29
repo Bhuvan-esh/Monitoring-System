@@ -71,11 +71,11 @@ const api = (() => {
 
     // ---------- movement ----------
     events: (query = { day: 'today' }) => all('/events', query, 2000),
-    // One event, found through its day, because an alert names only its number and time.
-    event: async (id, ts) => (await api.events({ day: ui.dayOf(ts) })).find((e) => e.id === id),
+    event: (id) => get(`/events/${id}`),
     review: (id, decision) => call('POST', `/events/${id}/review`, decision),
     sessions: (query = { day: 'today' }) => all('/movement-sessions', query, 2000),
     sightings: (day = 'today') => get('/sightings', { day, limit: 2000 }),
+    unrecognised: (day = 'today') => get('/unrecognised', { day, limit: 2000 }),
 
     // ---------- alerts and permissions ----------
     alerts: (query) => all('/alerts', query, 500),

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Project** | Faculty Movement Monitoring System (FPF) |
-| **Version** | 1.1, 2026-12-25 |
+| **Version** | 1.2, 2026-12-29: unrecognised faces are kept in their own list (5.4) |
 | **Architecture reference** | [Complete system architecture](https://claude.ai/artifact/FcwpmoaK9BW5zEivdSE2Hr) |
 | **Deployment target** | One computer on the college local network |
 | **Deployment model** | Docker Compose |
@@ -300,10 +300,12 @@ An unidentified crossing may be kept as a record, but it must never be given a m
 | `matched` | Kept | Kept until its retention limit | Best one kept until its retention limit | Discarded after matching |
 | `low_confidence` | Kept for review | Kept only until reviewed | Kept only until reviewed | Discarded after matching |
 | `no_usable_face` | Kept for review | Kept only until reviewed | None | None |
-| `not_registered` | Kept as a count | **Deleted** | **Deleted** | **Discarded** |
+| `not_registered` | Kept in the list of unrecognised faces | **Never stored** | Best one kept until its retention limit | **Discarded** |
 
-- The backend must decide the result before writing any image to the image folder. A picture of a person who is not registered is therefore never saved there.
-- If a review confirms the person is an enrolled faculty member, the images follow the `matched` row. Otherwise they are deleted at once.
+- Decided on 29 December 2026: every clear face at the gate is recorded. Only recognised faculty members count in check-ins, check-outs and presence. All other faces go to a separate list of unrecognised faces. Before this, only their number was kept.
+- The backend must decide the result before writing any image to the image folder. Of a person who is not registered, only the face crop is saved there, not the snapshot.
+- If a review confirms the person is an enrolled faculty member, the images follow the `matched` row. If it says that a visible face is nobody registered, the snapshot is deleted and the face crop moves to the list of unrecognised faces. Images of a rejected crossing, and of one without a usable face, are deleted at once.
+- Face crops of unrecognised people are deleted after their own limit. **Proposed:** 7 days (`unrecognised_images_days`).
 - Images that nobody reviews are deleted after a limit set by the college. **Proposed:** 7 days.
 - Only approvers and administrators may open images of an unidentified crossing.
 - Unsent crossings wait in the worker's outbox with their images and embeddings. That storage must be on an encrypted disk, and each entry must be deleted once the backend confirms it.
@@ -608,10 +610,12 @@ All application APIs are under `/api`. Existing dashboard paths and fields must 
 | Method | Endpoint | Minimum role |
 |---|---|---|
 | GET | /events | Viewer; can be filtered by date and person |
-| GET | /events/{id}/snapshot | Viewer; approver if unidentified |
+| GET | /events/{id} | Viewer |
+| GET | /events/{id}/snapshot, /events/{id}/face | Viewer; approver if unidentified |
 | POST | /events/{id}/review | Approver; confirms, corrects or rejects |
 | GET | /movement-sessions | Viewer |
 | GET | /sightings | Viewer |
+| GET | /unrecognised | Viewer; pictures for approvers only |
 
 The existing `/sessions` endpoint refers to lecture sessions, so faculty sessions use a separate one.
 
@@ -697,7 +701,7 @@ All nine existing pages and their styling must be preserved. Every page must use
 | Login (new) | Sign in |
 
 - Drawing the gate line must change the line the vision worker actually uses.
-- People who are not registered are shown only as a count, not as a list to review.
+- People who are not registered have their own page, Unrecognised faces, with face, time and direction. They do not appear among the faculty events and do not need a review.
 - Tailwind, fonts and the HLS player are currently loaded from the internet. They must be stored locally so that the dashboard works on the college network without internet access.
 
 # 13. AUTHENTICATION AND ROLE-BASED ACCESS
@@ -802,9 +806,11 @@ Facial embeddings must be available only to authorised backend operations and ne
 
 When a clear face does not match any enrolled faculty member:
 
-- Keep only the crossing record, for counting.
-- Delete the **snapshot** as well as the face crop and embedding.
-- Do not create a faculty identity.
+- Keep the crossing record and the best face crop, in the separate list of unrecognised faces.
+- Discard the **snapshot** and the embedding. Without an embedding the system cannot recognise the same stranger again.
+- Do not create a faculty identity, and do not count the crossing for any faculty member.
+- Delete the face crop after its retention limit, and show it only to approvers and administrators.
+- State it in the privacy notice at the gate. These people have not given consent, so the college must approve this storage before use.
 
 Section 5.4 gives the full image rules, including uncertain matches and people standing nearby.
 
@@ -896,7 +902,7 @@ Each major component must be tested independently before full deployment.
 - Authentication, role-based access and user accounts, including creating the first administrator and protecting the last one.
 - Schedule and permission changes, approval and rejection.
 - Classification, session changes, alerts and administrative review.
-- Image rules in 5.4, including that no image of a person who is not registered reaches the image folder.
+- Image rules in 5.4, including that of a person who is not registered only the face crop reaches the image folder.
 
 ## 18.2 Policy Tests
 
@@ -1024,7 +1030,7 @@ These must be resolved before production deployment. None of them stops Phase 1.
 
 ## 20.1 Shared Gate Usage
 
-Do students and visitors use the same gate? If they do, many crossings will be by people who are not registered. The system counts those with a clear face and does not list them. Crossings with no usable face would still need review, and there could be too many to check one by one.
+Do students and visitors use the same gate? If they do, many crossings will be by people who are not registered. The system lists those with a clear face under Unrecognised faces, which needs no review. Crossings with no usable face would still need review, and there could be too many to check one by one.
 
 ## 20.2 Face Visibility
 
@@ -1145,7 +1151,7 @@ The implementation must be validated against the eight phases and their completi
 8. Keep event type separate from crossing direction.
 9. Keep schedules and permissions configurable.
 10. Never force an uncertain facial match.
-11. Never keep images of people who are not registered.
+11. Keep only a face crop of people who are not registered, for a limited time, and never their embedding.
 12. Preserve existing dashboard pages and styling.
 13. Use database migrations rather than destructive schema replacement.
 14. Isolate Docker services using the specified networks.

@@ -47,6 +47,7 @@ def test_boxes_and_names():
     while v.name_one(Embedder):
         pass
     assert asked == [1, 2] and named(v) == [(1, "Asha"), (2, None), (3, None)]
+    assert [t["unrecognised"] for t in v.people(v.shown)["tracks"]] == [False, True, False]     # the third was not seen yet
     message = v.people(v.shown)
     json.dumps(message)
     assert (message["w"], message["h"], message["light"]) == (320, 180, "DIM")
@@ -70,7 +71,7 @@ def test_a_nameless_person_is_looked_up_again_only_with_a_newer_face(monkeypatch
     assert v.name_one(Embedder) and asked == [1, 1]
     v.show(PICTURE, "BRIGHT", [])
     v.name_one(Embedder)
-    assert not v._asked and not v._names
+    assert not v._asked and not v._names and not v._unrecognised
 
 
 def test_large_pictures_are_made_smaller_and_prepared_once():

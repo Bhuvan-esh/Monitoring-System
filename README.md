@@ -20,12 +20,13 @@ request for review, not a finding of misconduct.
 |---|---|
 | **Faculty records** | Faculty ID, name, department, designation, consent, active or not |
 | **Face enrolment** | 3 to 6 photos per person, from files or the camera. Blurred, small or mismatched photos are refused. Only the numerical face template is stored, not the photo |
-| **Recognition** | Names a person only when the match is close enough and clearly ahead of the second-best person. Everyone else stays unidentified |
+| **Recognition** | Names a person only when the match is close enough and clearly ahead of the second-best person. Nobody else gets a name |
+| **Unrecognised faces** | People at the gate who are not registered: face picture, time and direction, in a list of their own. They count for no faculty member |
 | **Gate crossings** | Follows people through the picture and counts a crossing when their feet pass a line drawn across the gate, with its direction |
 | **Events and sessions** | Turns each crossing into one of six event types, using the timetable, breaks and permissions, and joins them into stays |
 | **Permissions** | Leave, official duty and other permitted exits, requested and approved in the dashboard. A late approval corrects the event |
 | **Alerts and reviews** | Exits in restricted hours, contradictory movements, late returns, camera faults, missing backups. Every decision is logged with who made it |
-| **Dashboard** | Eleven pages after sign-in, with live picture, boxes and names, history, exports and settings. Works without internet access |
+| **Dashboard** | Twelve pages after sign-in, with live picture, boxes and names, history, exports and settings. Works without internet access |
 | **Accounts** | Viewer, approver and administrator. The backend checks the role on every request |
 | **Production setup** | HTTPS, separated networks, locked-down containers, encrypted nightly backups that are checked by restoring them |
 
@@ -127,7 +128,10 @@ beyond this college project.
 - Nobody is enrolled or named without recorded consent. Deleting face data takes effect at once and is
   logged; backups made earlier still hold it until they are deleted.
 - The API never returns a face template. Photos used for enrolment are checked in memory and not kept.
-- People who are not registered are only counted. Their picture and template are deleted straight away.
+- Of people who are not registered, the face picture, time and direction of each crossing are kept, apart from the faculty
+  records. No template is kept, so the system cannot follow them from one day to the next. The picture is deleted after
+  `unrecognised_images_days` in `config/settings.yaml` (7, a proposal). Backups made earlier still hold it. Only approvers
+  see it. **They have not agreed to this**, so the notice at the gate must say it, and the college must approve it before use.
 - In event pictures, other people's faces are made unrecognisable.
 - Passwords and the camera login are in a `.env` file outside the project folder. They are not in this repository.
 - There is no default account. Passwords are stored as hashes, and five wrong attempts lock a name for 15 minutes.
@@ -159,9 +163,10 @@ From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10.
   face checks. The limits under `faces:` in `config/settings.yaml` are starting values.
 - **Leaving faces may not be visible.** People walking away show their backs. Such exits stay unidentified.
 - **A photo held up to the camera is not recognised as a photo.** There is no liveness check.
+- **Only people who cross the gate line are recorded.** Someone who stands in view and turns back appears in the live view only.
 - **Other gates are not covered,** so the records are never complete proof of presence or absence.
 - **The college has to decide:** the timetable, who approves permissions, how long records, pictures and backups are kept
-  (7 days for unreviewed pictures is only a proposal), the privacy notice and consent process, and whether to open the
+  (7 days for unreviewed pictures and unrecognised faces is only a proposal), the privacy notice and consent process, and whether to open the
   dashboard to its network.
 
 ## Layout
@@ -281,7 +286,7 @@ started again, because the camera can lock the account.
 
 Pictures are kept in the `images` volume and unsent crossings in `outbox`, both inside Docker and outside OneDrive. The
 disk itself must be encrypted (BitLocker on Windows). How long pictures are kept is under `retention` in
-`config/settings.yaml`; 7 days for unreviewed ones is a proposal the college has to confirm.
+`config/settings.yaml`; 7 days for unreviewed ones and for unrecognised faces is a proposal the college has to confirm.
 
 ## Count gate crossings in a recording
 Shows whether the camera view and the gate line work. It names nobody and stores nothing in the database.
@@ -326,6 +331,7 @@ under **Cameras**, "Try another stream".
 | Alerts & reviews | Alerts, crossings to review, and decisions about them | Approver |
 | Directory & enrol | Faculty records, face enrolment and deletion | Viewer; changes: Administrator |
 | Recognition | Face pictures and match scores; unidentified ones for approvers only | Viewer |
+| Unrecognised faces | People who are not registered: face, time, direction; pictures for approvers only | Viewer |
 | Permissions | Requests, approvals and history | Approver |
 | Cameras, Camera health | Connection, test, minute-by-minute history | Viewer; test: Administrator |
 | Settings | Timetable, special days, accounts, values from `config/settings.yaml` | Viewer; changes: Administrator |
@@ -336,4 +342,4 @@ Fonts, styles and the HLS player are stored in `web/vendor`; `web/vendor/tailwin
 again after using a new Tailwind class.
 
 The dashboard records **times only**: no attendance percentage, no present, absent or late. "Not seen" is never shown
-as absent. People who are not registered are only counted.
+as absent. People who are not registered are listed under Unrecognised faces and never count as faculty.

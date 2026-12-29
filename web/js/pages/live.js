@@ -226,11 +226,11 @@ pages.live = {
       ctx.clearRect(0, 0, W, H);
       const p = picture();
       for (const t of latest?.tracks || []) {
-        const color = t.name ? '#34d399' : '#fbbf24';
+        const color = t.name ? '#34d399' : t.unrecognised ? '#fb923c' : '#fbbf24';
         const b = { x: p.x + t.x * p.k, y: p.y + t.y * p.k, w: t.w * p.k, h: t.h * p.k };
         ctx.strokeStyle = color; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 6); ctx.stroke();
-        const label = t.name || 'No name yet';
+        const label = t.name || (t.unrecognised ? 'Not recognised' : 'No name yet');
         ctx.font = '600 12px Inter, sans-serif';
         ctx.fillStyle = color;
         ctx.beginPath(); ctx.roundRect(b.x, b.y - 22, ctx.measureText(label).width + 14, 18, 5); ctx.fill();

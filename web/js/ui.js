@@ -153,7 +153,7 @@ const ui = {
     return text ? `<span class="pill ${cls}">${ui.icon(icon, 'h-3 w-3')} ${text}</span>` : ui.dirBadge(e.direction);
   },
   RESULTS: {
-    matched: 'Recognised', low_confidence: 'Uncertain match', no_usable_face: 'Face not visible', not_registered: 'Not registered',
+    matched: 'Recognised', low_confidence: 'Uncertain match', no_usable_face: 'Face not visible', not_registered: 'Not recognised',
   },
   reviewPill(status) {
     const [text, cls] = {

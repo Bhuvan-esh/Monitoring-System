@@ -139,7 +139,7 @@ pages.overview = {
               ${statusRow('Camera uptime today', `<span class="font-semibold num">${stats.uptime_pct == null ? '—' : stats.uptime_pct + '%'}</span>`)}
               ${statusRow('Faces recognised', `<span class="font-semibold num">${recogRate}</span>`)}
               ${statusRow('Not identified', `<span class="font-semibold num">${stats.unidentified}</span>`)}
-              ${statusRow('Not registered (count only)', `<span class="font-semibold num">${stats.not_registered}</span>`)}
+              ${statusRow('Unrecognised faces', `<a href="#/unrecognised" class="font-semibold num text-brand-600 hover:text-brand-700">${stats.unrecognised}</a>`)}
             </dl>
             <div class="px-5 py-4 border-t border-stone-100">
               <a href="#/health" class="text-sm font-medium text-brand-600 hover:text-brand-700 inline-flex items-center gap-1">Camera health details ${ui.icon('external', 'h-3.5 w-3.5')}</a>

@@ -162,8 +162,8 @@ def test_pictures_follow_the_result(gate, conn, sign_in):
     nobody, stranger = gate("9:10", "IN", None), gate("9:20", "IN", direction())
     results = [r["identity_result"] for r in conn.execute("select identity_result from movement_event order by id")]
     assert results == ["matched", "low_confidence", "no_usable_face", "not_registered"]
-    assert pictures(gate) == ["face.jpg", "face.jpg", "snapshot.jpg", "snapshot.jpg", "snapshot.jpg"]
-    assert [e["verification_status"] for e in events(gate)] == ["auto", "needs_review", "needs_review"]      # a stranger is only counted
+    assert pictures(gate) == ["face.jpg"] * 3 + ["snapshot.jpg"] * 3        # of a stranger, the face only
+    assert [e["verification_status"] for e in events(gate)] == ["auto", "needs_review", "needs_review"]      # a stranger is in another list
     assert [e["snapshot"] is not None for e in events(gate)] == [True, True, True]
     viewer = sign_in("viewer")
     assert [e["snapshot"] is not None for e in reversed(viewer.get("/api/events").json())] == [True, False, False]
@@ -173,9 +173,13 @@ def test_pictures_follow_the_result(gate, conn, sign_in):
     assert conn.execute("select count(*) as n from face_template").fetchone()["n"] == 2     # crossing embeddings are not kept
 
 
-def test_the_picture_of_a_stranger_is_never_written(gate, monkeypatch):
-    monkeypatch.setattr(images, "save", lambda *_: pytest.fail("a picture was written"))
-    gate("9:20", "IN", direction())
+def test_a_stranger_changes_nothing_for_faculty(gate, conn):
+    gate("8:45", "IN")
+    before = spans(gate), alerts(gate), events(gate)
+    gate("9:20", "IN", direction()), gate("9:30", "OUT", direction())
+    assert (spans(gate), alerts(gate), events(gate)) == before
+    assert {(r["person_id"], r["event_type"], r["session_id"]) for r in conn.execute(
+        "select * from movement_event where identity_result = 'not_registered'")} == {(None, None, None)}
 
 
 def test_a_failure_leaves_nothing_behind(gate, conn, monkeypatch):
@@ -297,14 +301,17 @@ def test_wrong_name_corrected(gate, conn):
     assert conn.execute("select detail from audit_log where action = 'event_corrected'").fetchone()["detail"]["note"] == "It was Ravi"
 
 
-def test_rejecting_or_leaving_unnamed_deletes_the_pictures(gate):
+def test_pictures_after_a_review(gate):
     first, exit_ = gate("8:45", "IN"), gate("11:30", "OUT")
-    unknown = gate("12:00", "OUT", None)
-    assert review(gate, unknown, decision="confirm").json()["snapshot"] is None
-    review(gate, exit_, decision="reject")
+    unseen, unsure = gate("12:00", "OUT", None), gate("12:10", "OUT", near(ASHA, 0.36))
+    assert review(gate, unseen, decision="confirm").json()["snapshot"] is None
+    review(gate, exit_, decision="reject"), review(gate, unsure, decision="reject")
     assert pictures(gate) == ["face.jpg", "snapshot.jpg"] and alerts(gate) == [] and spans(gate) == [("08:45", None, "open")]
-    review(gate, first, decision="correct", person_id=None)
-    assert pictures(gate) == [] and spans(gate) == []
+    # It was somebody who is not registered: the face stays, in the list of unrecognised faces.
+    shown = review(gate, first, decision="correct", person_id=None).json()
+    assert pictures(gate) == ["face.jpg"] and spans(gate) == [] and shown["snapshot"] is None and shown["face"]
+    review(gate, first, decision="reject")
+    assert pictures(gate) == []
 
 
 def test_a_type_can_be_set_by_hand(gate):
@@ -416,6 +423,19 @@ def test_old_and_stray_pictures_are_deleted(gate, conn, monkeypatch):
     assert jobs.remove_strays(conn, datetime.now(timezone.utc) + timedelta(hours=2)) == 1 and len(pictures(gate)) == 2
     monkeypatch.setitem(settings()["retention"], "images_days", 1)
     assert len(jobs.clean_images(conn, at("9:11") + week)) == 2
+
+
+def test_unrecognised_faces_are_deleted_after_their_own_time(gate, conn, monkeypatch):
+    gate("9:00", "IN", near(ASHA, 0.36)), gate("9:00", "IN", direction())
+    monkeypatch.setitem(settings()["retention"], "unrecognised_images_days", 2)
+    assert jobs.clean_images(conn, at("8:59") + timedelta(days=2)) == []
+    names = jobs.clean_images(conn, at("9:01") + timedelta(days=2))
+    assert len(names) == 1 and names[0].endswith("-face.jpg")          # the uncertain one still waits for its review
+    assert conn.execute("select count(*) as n from movement_event").fetchone()["n"] == 2
+    monkeypatch.setitem(settings()["retention"], "unrecognised_images_days", None)
+    gate("9:20", "IN", direction())
+    assert not [n for n in jobs.clean_images(conn, at("9:21") + timedelta(days=99)) if n.endswith("-face.jpg") and n in names]
+    assert conn.execute("select count(*) as n from movement_event where identity_result = 'not_registered' and crop_path is not null").fetchone()["n"] == 1
 
 
 def test_all_jobs_run(gate, caplog):

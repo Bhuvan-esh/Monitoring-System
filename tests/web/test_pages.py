@@ -32,7 +32,7 @@ from tests.vision.test_worker import CAMERA  # noqa: E402
 
 SECRET = "s" * 32
 HOURS = {"is_working_day": True, "start": "00:01", "end": "23:59"}
-PAGES = ["overview", "live", "movement", "sessions", "alerts", "people", "sightings", "permissions", "cameras", "health", "settings"]
+PAGES = ["overview", "live", "movement", "sessions", "alerts", "people", "sightings", "unrecognised", "permissions", "cameras", "health", "settings"]
 
 
 class Gate:
@@ -209,11 +209,38 @@ def test_the_overview_shows_the_real_figures(site, visit):
     expect(cards.nth(2)).to_have_text("3")
     expect(cards.nth(3)).to_have_text("1")            # the exit in restricted hours
     expect(page.locator("#view")).to_contain_text("2 crossings to review")
-    row = page.locator("dt", has_text="Not registered").locator("..")
+    row = page.locator("dt", has_text="Unrecognised faces").locator("..")
     expect(row).to_contain_text("1")
-    show(page, "movement")                            # and nowhere listed
+    show(page, "movement")                            # and not among the events
     expect(page.locator("#ev-body tr")).to_have_count(5)
-    expect(page.locator("#view")).not_to_contain_text("Not registered")
+    expect(page.locator("#view")).not_to_contain_text("Not recognised")
+
+
+def test_unrecognised_faces_are_kept_apart(site, visit, conn):
+    filled(site)
+    site.cross(hours_ago(.1), "OUT", near(ASHA, .05))
+    page = visit("viewer")
+    show(page, "unrecognised")
+    cards = page.locator("#u-grid .card")
+    expect(cards).to_have_count(2)
+    expect(page.locator("#view")).to_contain_text("deleted after 7 days")
+    expect(page.locator("#view")).to_contain_text("approvers only")
+    assert page.locator("#u-grid img").count() == 0 and page.locator("#u-grid button").count() == 0
+
+    page = visit("approver")
+    show(page, "unrecognised")
+    expect(page.locator("#u-grid img")).to_have_count(2)
+    page.get_by_role("button", name="Went out", exact=True).click()
+    cards = page.locator("#u-grid .card")
+    expect(cards).to_have_count(1)
+    page.get_by_role("button", name="All", exact=True).click()
+    cards.nth(1).get_by_role("button", name="Details").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("img")).to_have_attribute("src", re.compile("/face$"))
+    dialog.get_by_label("Who was it?").select_option(label="Ravi <b>Menon</b> (FAC002)")
+    dialog.get_by_role("button", name="Save correction").click()
+    expect(cards).to_have_count(1)
+    assert conn.execute("select count(*) as n from movement_event where person_id is null and identity_result = 'not_registered'").fetchone()["n"] == 1
 
 
 def test_drawing_the_line_starts_the_counting_and_the_event_appears_in_time(site, visit):

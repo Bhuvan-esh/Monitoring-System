@@ -15,11 +15,16 @@ router = APIRouter(tags=["movement"])
 EVENT = """
 select e.id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, e.score, e.track_id, e.light, e.camera_id,
        e.event_type, e.identity_result, e.verification_status, e.session_id, e.permission_id, e.returns_from_event_id,
-       e.counts, e.snapshot_path
+       e.counts, e.snapshot_path, e.crop_path
 from movement_event e left join person p on p.id = e.person_id
 """
-# People who are not registered are only counted (/stats), never listed (spec 5.4 and 12.2).
-LISTED = "(e.person_id is not null or e.identity_result <> 'not_registered')"
+# Unrecognised faces have their own list (/unrecognised) and appear in no other (spec 5.4 and 12.2).
+LISTED = f"not {sessions.UNRECOGNISED}"
+SIGHTING = """
+select e.id as event_id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, e.score, e.light,
+       e.identity_result, e.verification_status, e.crop_path
+from movement_event e left join person p on p.id = e.person_id
+"""
 FILES = {"snapshot": "snapshot_path", "face": "crop_path"}
 SESSION = """
 select s.id, s.person_id, p.name as person_name, p.faculty_id, s.check_in_at, s.check_out_at, s.status
@@ -29,10 +34,11 @@ INSIDE = {"IN": ("CHECK_IN", "BREAK_RETURN"), "OUT": ("CHECK_OUT", "BREAK_EXIT",
 
 
 def _shown(event: dict, user: dict) -> dict:
-    """`snapshot` is the address of the picture, or null when there is none or this user may not see it."""
-    path = event.pop("snapshot_path")
+    """`snapshot` and `face` are the addresses of the pictures, or null when there is none or this user may not see it."""
     may = event["person_id"] is not None or ROLES[user["role"]] >= ROLES["approver"]
-    return event | {"snapshot": f"/api/events/{event['id']}/snapshot" if path and may else None}
+    number = event.get("id") or event["event_id"]
+    return {k: v for k, v in event.items() if k not in FILES.values()} | {
+        which: f"/api/events/{number}/{which}" if event[path] and may else None for which, path in FILES.items() if path in event}
 
 
 def _day(value: str | None) -> tuple[datetime | None, datetime | None]:
@@ -62,18 +68,33 @@ def list_events(user: Viewer, day: str | None = None, person_id: int | None = No
 @router.get("/sightings")
 def list_sightings(user: Viewer, day: str | None = None, limit: Annotated[int, Query(ge=1, le=2000)] = 500):
     """What face recognition found at each crossing. `face` is the address of the best face picture, or null."""
+    return _faces(LISTED, day, limit, user)
+
+
+@router.get("/unrecognised")
+def list_unrecognised(user: Viewer, day: str | None = None, limit: Annotated[int, Query(ge=1, le=2000)] = 500):
+    """Faces seen at the gate that belong to nobody registered. They count for no faculty member."""
+    return _faces(sessions.UNRECOGNISED, day, limit, user)
+
+
+def _faces(which: str, day: str | None, limit: int, user: dict) -> list[dict]:
     start, end = _day(day)
     with db.transaction() as conn:
         rows = conn.execute(
-            "select e.id as event_id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, e.score, e.light,"
-            " e.identity_result, e.verification_status, e.crop_path from movement_event e left join person p on p.id = e.person_id"
-            f" where {LISTED} and e.verification_status <> 'rejected' and (%(a)s::timestamptz is null or e.ts >= %(a)s)"
+            SIGHTING + f"where {which} and e.verification_status <> 'rejected' and (%(a)s::timestamptz is null or e.ts >= %(a)s)"
             " and (%(b)s::timestamptz is null or e.ts < %(b)s) order by e.ts desc, e.id desc limit %(l)s",
             {"a": start, "b": end, "l": limit}).fetchall()
-    for r in rows:
-        may = r["person_id"] is not None or ROLES[user["role"]] >= ROLES["approver"]
-        r["face"] = f"/api/events/{r['event_id']}/face" if r.pop("crop_path") and may else None
-    return rows
+    return [_shown(r, user) for r in rows]
+
+
+@router.get("/events/{event_id}")
+def get_event(event_id: int, user: Viewer):
+    """One crossing from any list."""
+    with db.transaction() as conn:
+        event = conn.execute(EVENT + "where e.id = %s", (event_id,)).fetchone()
+    if not event:
+        raise HTTPException(404, "No such event")
+    return _shown(event, user)
 
 
 @router.get("/events/{event_id}/snapshot")

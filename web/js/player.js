@@ -164,7 +164,7 @@ const Player = (() => {
   }
 
   // The people in the live picture. The backend pushes JSON frames over a WebSocket:
-  //   { w: 1920, h: 1080, light: 'BRIGHT', tracks: [{ id, x, y, w, h, name|null, score }] }
+  //   { w: 1920, h: 1080, light: 'BRIGHT', tracks: [{ id, x, y, w, h, name|null, score, unrecognised }] }
   function tracks(url, onFrame, onStatus = () => {}) {
     let ws = null, closed = false, timer = null;
     const connect = () => {

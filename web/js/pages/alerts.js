@@ -62,7 +62,7 @@ pages.alerts = {
       <div class="space-y-5 ${isFirst ? 'fade-in' : ''}">
         ${ui.seg('a-tab', [['alerts', `Open alerts (${open.length})`], ['review', `Crossings to review (${review.length})`], ['done', 'Closed']], tab.now)}
         <div class="card"><ul id="a-list" class="divide-y divide-stone-100"></ul></div>
-        <p class="text-xs text-stone-500">Every decision is recorded with your name. Pictures of a crossing that turns out to be nobody registered are deleted at once.</p>
+        <p class="text-xs text-stone-500">Every decision is recorded with your name. When a crossing turns out to be nobody registered, only the face picture is kept, under Unrecognised faces.</p>
       </div>`;
     const list = view.querySelector('#a-list');
     const show = () => { list.innerHTML = lists[tab.now](); };
@@ -70,8 +70,8 @@ pages.alerts = {
     ui.onSeg(view, 'a-tab', (v) => { tab.now = v; show(); });
     list.addEventListener('click', (ev) => {
       const d = ev.target.closest('button')?.dataset;
-      if (d?.review) { const e = review.find((x) => x.id === +d.review); openReview(e.id, e.ts, refresh); }
-      if (d?.event) { const a = open.find((x) => x.id === +d.event); openReview(a.event_id, a.event_ts, refresh); }
+      if (d?.review) { const e = review.find((x) => x.id === +d.review); openReview(e.id, refresh); }
+      if (d?.event) { const a = open.find((x) => x.id === +d.event); openReview(a.event_id, refresh); }
       if (d?.closeAlert) closeAlert(open.find((x) => x.id === +d.closeAlert), refresh);
     });
   },
@@ -96,11 +96,10 @@ function closeAlert(a, done) {
 }
 
 // One crossing: what the camera recorded, and a person's decision about it. Used by several pages.
-async function openReview(id, ts, done) {
+async function openReview(id, done) {
   let e, people;
   try {
-    [e, people] = await Promise.all([api.event(id, ts), api.people()]);
-    if (!e) throw new Error('This crossing is no longer listed.');
+    [e, people] = await Promise.all([api.event(id), api.people()]);
   } catch (err) {
     ui.dialog('Crossing', `<p class="text-sm text-red-700">${ui.esc(err.message)}</p>`);
     return;
@@ -109,7 +108,7 @@ async function openReview(id, ts, done) {
   ui.dialog('Crossing at ' + ui.when(e.ts), `
     <div class="grid sm:grid-cols-[240px_1fr] gap-5">
       <div class="rounded-lg overflow-hidden bg-stone-100 min-h-[12rem] grid place-items-center text-xs text-stone-400">
-        ${e.snapshot ? `<img src="${ui.esc(e.snapshot)}" alt="Picture of this crossing" class="w-full max-h-96 object-contain" />` : 'No picture kept'}</div>
+        ${e.snapshot || e.face ? `<img src="${ui.esc(e.snapshot || e.face)}" alt="Picture of this crossing" class="w-full max-h-96 object-contain" />` : 'No picture kept'}</div>
       <div class="text-sm">
         <dl class="grid grid-cols-2 gap-x-4 gap-y-3">
           ${[['Person', ui.esc(e.person_name || 'Not identified')], ['Face check', ui.RESULTS[e.identity_result]], ['Event', ui.typeBadge(e)], ['Match confidence', ui.score(e.score)],

@@ -127,7 +127,7 @@ pages.sessions = {
     }));
     view.querySelectorAll('[data-review]').forEach((x) => x.addEventListener('click', () => {
       const e = own.find((y) => y.id === +x.dataset.review);
-      openReview(e.id, e.ts, refresh);
+      openReview(e.id, refresh);
     }));
   },
 };

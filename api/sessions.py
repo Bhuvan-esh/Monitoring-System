@@ -203,6 +203,12 @@ def _keep_stronger(conn, who, crossing) -> bool:
     return True
 
 
+# A face was seen and nobody registered was found for it, by the face check or by the person who reviewed it. These crossings
+# have their own list; they never belong to a faculty member and never change a session or a count of faculty (spec 5.4).
+UNRECOGNISED = ("(person_id is null and (identity_result = 'not_registered' or"
+                " (identity_result <> 'no_usable_face' and verification_status in ('confirmed', 'corrected'))))")
+
+
 def record(crossing) -> dict:
     """Store one crossing completely, or not at all. Sending the same crossing again changes nothing."""
     saved: list[str] = []
@@ -230,15 +236,13 @@ def record(crossing) -> dict:
                 m = meaning(conn, person_id, crossing.direction, crossing.at)
             review = late or m.decision.review if m else result != "not_registered"
 
-            # Decided first, then written: a picture of someone who is not registered never reaches the disk.
-            snapshot = crop = None
-            if result != "not_registered":
-                for name, picture in ((f"{crossing.key}-snapshot.jpg", crossing.snapshot),
-                                      (f"{crossing.key}-face.jpg", crossing.faces[0].crop if crossing.faces else None)):
-                    if picture:
-                        saved.append(name)
-                        images.save(name, picture)
-                snapshot, crop = (n if n in saved else None for n in (f"{crossing.key}-snapshot.jpg", f"{crossing.key}-face.jpg"))
+            # Decided first, then written: of someone who is not registered only the face picture reaches the disk.
+            for name, picture in ((f"{crossing.key}-snapshot.jpg", crossing.snapshot if result != "not_registered" else None),
+                                  (f"{crossing.key}-face.jpg", crossing.faces[0].crop if crossing.faces else None)):
+                if picture:
+                    saved.append(name)
+                    images.save(name, picture)
+            snapshot, crop = (n if n in saved else None for n in (f"{crossing.key}-snapshot.jpg", f"{crossing.key}-face.jpg"))
             event_id = conn.execute(
                 "insert into movement_event (event_key, camera_id, ts, direction, rule, track_id, score, light, recognised_person_id,"
                 " identity_result, model_version, person_id, event_type, verification_status, permission_id, returns_from_event_id,"
@@ -287,12 +291,14 @@ def review(conn, event: dict, user: dict, status: str, person_id: int | None, ev
         m = meaning(conn, person_id, event["direction"], event["ts"], event["id"])
     permission_id, returns_from = (m.permission_id, m.returns_from) if m else (event["permission_id"], event["returns_from_event_id"])
     keep = person_id is not None and status != "rejected"
+    # Reviewed as nobody registered: only the face stays, in the list of unrecognised faces.
+    keep_face = keep or (status != "rejected" and event["identity_result"] != "no_usable_face")
     conn.execute(
         "update movement_event set person_id = %s, event_type = %s, verification_status = %s, counts = true, permission_id = %s,"
         " returns_from_event_id = %s, snapshot_path = case when %s then snapshot_path end, crop_path = case when %s then crop_path end"
         " where id = %s",
         (person_id, event_type, status, permission_id if event_type == "AUTHORISED_EXIT" else None,
-         returns_from if event_type == "CHECK_IN" else None, keep, keep, event["id"]))
+         returns_from if event_type == "CHECK_IN" else None, keep, keep_face, event["id"]))
 
     restricted = keep and event_type == "RESTRICTED_EXIT"
     same = restricted and person_id == event["person_id"]
@@ -308,7 +314,7 @@ def review(conn, event: dict, user: dict, status: str, person_id: int | None, ev
     db.audit(conn, user, f"event_{status}", "movement_event", event["id"], note=note,
              before={"person_id": event["person_id"], "event_type": event["event_type"], "status": event["verification_status"]},
              after={"person_id": person_id, "event_type": event_type, "status": status})
-    return [] if keep else [event["snapshot_path"], event["crop_path"]]
+    return [event[path] for path, stays in (("snapshot_path", keep), ("crop_path", keep_face)) if not stays]
 
 
 def close_day(conn, day: date) -> None:

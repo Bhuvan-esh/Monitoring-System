@@ -70,7 +70,7 @@ pages.movement = {
 
         <div class="card overflow-hidden">
           <div class="card-head flex-wrap">
-            <div><div class="card-title">All events</div><div class="card-sub">Every crossing of this day. People who are not registered are only counted, on the Overview.</div></div>
+            <div><div class="card-title">All events</div><div class="card-sub">Every crossing of this day. People who are not registered are under Unrecognised faces and count for nobody.</div></div>
             <div class="flex flex-wrap items-center gap-2">
               <div class="relative">
                 <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400">${ui.icon('search')}</span>
@@ -119,7 +119,7 @@ pages.movement = {
     };
     body.addEventListener('click', (ev) => {
       const e = events.find((x) => x.id === +ev.target.closest('[data-review]')?.dataset.review);
-      if (e) openReview(e.id, e.ts, refresh);
+      if (e) openReview(e.id, refresh);
     });
     Object.entries(fields).forEach(([k, el]) => el.addEventListener('input', () => { f[k] = el.value; draw(); }));
     ui.onSeg(view, 'f-dir', (v) => { f.dir = v; draw(); });

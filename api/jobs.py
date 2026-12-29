@@ -67,7 +67,9 @@ def end_of_day(conn, now: datetime) -> bool:
 def clean_images(conn, now: datetime) -> list[str]:
     """Forget pictures that are past their time. Returns the files to delete once this is saved."""
     limits, names = settings()["retention"], []
-    for days, which in ((limits["unreviewed_images_days"], "person_id is null"), (limits["images_days"], "person_id is not null")):
+    for days, which in ((limits["unrecognised_images_days"], sessions.UNRECOGNISED),
+                        (limits["unreviewed_images_days"], f"person_id is null and not {sessions.UNRECOGNISED}"),
+                        (limits["images_days"], "person_id is not null")):
         if days is not None:
             names += [n for r in conn.execute(
                 f"with old as (select id, snapshot_path, crop_path from movement_event where {which} and ts < %s"

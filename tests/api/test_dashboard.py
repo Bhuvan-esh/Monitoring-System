@@ -45,19 +45,40 @@ def test_figures_count_people_by_their_last_state(gate, sign_in, noon):  # noqa:
     gate("9:05", "IN", day=today - timedelta(days=1)), gate("13:00", "OUT", day=today - timedelta(days=1))
     viewer = sign_in("viewer")
     now = viewer.get("/api/stats/today").json()
-    assert {k: now[k] for k in ("registered", "inside", "on_break", "outside", "entries", "exits", "people_seen", "unidentified", "not_registered")} == {
-        "registered": 2, "inside": 1, "on_break": 0, "outside": 1, "entries": 2, "exits": 1, "people_seen": 2, "unidentified": 1, "not_registered": 1}
+    assert {k: now[k] for k in ("registered", "inside", "on_break", "outside", "entries", "exits", "people_seen", "unidentified", "unrecognised")} == {
+        "registered": 2, "inside": 1, "on_break": 0, "outside": 1, "entries": 2, "exits": 1, "people_seen": 2, "unidentified": 1, "unrecognised": 1}
     assert now["to_review"] >= 1 and now["uptime_pct"] is None and now["day"] == today.isoformat()
     before = viewer.get("/api/stats/yesterday").json()       # only up to the present time of day
     assert (before["entries"], before["exits"], before["people_seen"]) == (1, 0, 1)
 
 
-def test_people_who_are_not_registered_are_counted_but_never_listed(gate, noon):  # noqa: F811
+def test_unrecognised_faces_have_their_own_list_and_count_for_nobody(gate, sign_in, noon):  # noqa: F811
     today = noon.date()
     gate("9:00", "IN", day=today), gate("9:30", "IN", STRANGER, day=today), gate("9:40", "IN", None, day=today)
+    unsure = gate("9:50", "OUT", near(ASHA, 0.36), day=today)
     for path in ("events", "sightings"):
         rows = gate.admin.get(f"/api/{path}?day=today").json()
-        assert [r["identity_result"] for r in rows] == ["no_usable_face", "matched"], path
+        assert [r["identity_result"] for r in rows] == ["low_confidence", "no_usable_face", "matched"], path
+    ask = lambda who, day="today": who.get(f"/api/unrecognised?day={day}").json()  # noqa: E731
+    (face,) = ask(gate.admin)
+    assert (face["direction"], face["person_id"], face["identity_result"], face["verification_status"]) == ("IN", None, "not_registered", "auto")
+    assert gate.admin.get(face["face"]).status_code == 200 and ask(gate.admin, today - timedelta(days=1)) == []
+    # Viewers see that somebody passed, not the face.
+    viewer = sign_in("viewer")
+    assert ask(viewer)[0]["face"] is None and viewer.get(face["face"]).status_code == 403
+    one = gate.admin.get(f"/api/events/{face['event_id']}").json()
+    assert one["snapshot"] is None and one["face"] == face["face"] and "crop_path" not in one
+    assert gate.admin.get("/api/events/999").status_code == 404
+
+    # An uncertain face joins the list once a person has said that it is nobody registered.
+    gate.admin.post(f"/api/events/{unsure}/review", json={"decision": "confirm"})
+    assert [f["event_id"] for f in ask(gate.admin)] == [unsure, face["event_id"]]
+    now = gate.admin.get("/api/stats/today").json()
+    assert (now["unrecognised"], now["unidentified"], now["entries"], now["exits"], now["inside"]) == (2, 1, 1, 0, 1)
+    # A face that turns out to be a colleague leaves it and counts.
+    gate.admin.post(f"/api/events/{face['event_id']}/review", json={"decision": "correct", "person_id": 2})
+    assert [f["event_id"] for f in ask(gate.admin)] == [unsure]
+    assert gate.admin.get("/api/stats/today").json()["inside"] == 2
 
 
 def test_face_pictures_follow_the_same_rule_as_snapshots(gate, sign_in, noon):  # noqa: F811

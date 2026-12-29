@@ -11,14 +11,14 @@ router = APIRouter(prefix="/stats", tags=["dashboard"])
 
 def figures(conn, start: datetime, until: datetime) -> dict:
     """`entries` and `exits` are those of named faculty. Crossings nobody was named for are counted apart, and so
-    are people who are not registered, of whom only this number is kept."""
+    are unrecognised faces: people who are not registered."""
     span = {"a": start, "b": until}
     crossings = conn.execute(
         "select count(*) filter (where person_id is not null and direction = 'IN') as entries,"
         " count(*) filter (where person_id is not null and direction = 'OUT') as exits,"
         " count(distinct person_id) as people_seen,"
-        " count(*) filter (where person_id is null and identity_result <> 'not_registered') as unidentified,"
-        " count(*) filter (where person_id is null and identity_result = 'not_registered') as not_registered"
+        f" count(*) filter (where person_id is null and not {sessions.UNRECOGNISED}) as unidentified,"
+        f" count(*) filter (where {sessions.UNRECOGNISED}) as unrecognised"
         " from movement_event where ts >= %(a)s and ts < %(b)s and verification_status <> 'rejected'", span).fetchone()
     minutes = conn.execute("select count(*) as n, count(*) filter (where status = 'ok') as ok from camera_health"
                            " where minute >= %(a)s and minute < %(b)s", span).fetchone()

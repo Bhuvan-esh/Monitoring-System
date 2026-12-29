@@ -12,21 +12,21 @@ pages.sightings = {
     day.value = day.max = today;
     const f = { who: '', light: '' };
     const [first, stop, refresh] = ui.live(async () => {
-      const [sightings, stats] = await Promise.all([api.sightings(day.value || today), api.today()]);
-      return { sightings, strangers: (day.value || today) === today ? stats.not_registered : null };
+      const [sightings, others] = await Promise.all([api.sightings(day.value || today), api.unrecognised(day.value || today)]);
+      return { sightings, others: others.length };
     }, (data, isFirst) => pages.sightings.draw(view, data, isFirst, f, refresh));
     day.addEventListener('change', () => refresh());
     await first;
     return stop;
   },
 
-  draw(view, { sightings, strangers }, isFirst, f, refresh) {
+  draw(view, { sightings, others }, isFirst, f, refresh) {
     const known = sightings.filter((s) => s.person_id).length;
 
     view.innerHTML = `
       <div class="space-y-5 ${isFirst ? 'fade-in' : ''}">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          ${ui.kpi({ label: 'Crossings checked', value: sightings.length, icon: 'scan', hint: strangers == null ? '' : `and ${strangers} by people who are not registered` })}
+          ${ui.kpi({ label: 'Crossings checked', value: sightings.length, icon: 'scan', hint: `and ${others} by unrecognised people, listed apart` })}
           ${ui.kpi({ label: 'Recognised', value: sightings.length ? Math.round((known / sightings.length) * 100) : '—', unit: sightings.length ? '%' : '', icon: 'check', hint: `${known} matched to a person` })}
           ${ui.kpi({ label: 'Not identified', value: sightings.length - known, icon: 'users', hint: 'uncertain, or no face visible' })}
         </div>
@@ -60,7 +60,7 @@ pages.sightings = {
         </div>`).join('') || `<div class="col-span-full">${ui.empty(sightings.length ? 'No faces match these filters' : 'No crossings on this day')}</div>`;
       grid.querySelectorAll('[data-review]').forEach((b) => b.addEventListener('click', () => {
         const s = sightings.find((x) => x.event_id === +b.dataset.review);
-        openReview(s.event_id, s.ts, refresh);
+        openReview(s.event_id, refresh);
       }));
     };
     ['who', 'light'].forEach((k) => ui.onSeg(view, `f-${k}`, (v) => { f[k] = v; draw(); }));
