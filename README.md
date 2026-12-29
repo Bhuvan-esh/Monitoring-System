@@ -148,7 +148,7 @@ beyond this college project.
 | 4 | Six event types, sessions, alerts, reviews, outbox | Done |
 | 5 | Dashboard on the real backend, sign-in, live view, accounts | Done |
 | 6 | Production setup, network separation, backup and restore | Done. A real power cut has not been tried |
-| 7 | The real camera: connection, position, gate line, light, thresholds | **Started.** Connected and shown in the live view. Position, gate line and accuracy are open |
+| 7 | The real camera: connection, position, gate line, light, thresholds | **Started.** Connected, and names appear in the live view close to the camera. Position, gate line and accuracy are open |
 | 8 | Whole system: every event type, late approval, outage, accuracy | Built and passed with stand-in cameras. **The run at the real gate is still to do** |
 
 `docs/build-specification.md` says in section 19 what each phase must show before it counts as complete, and in 18.8 the
@@ -161,7 +161,8 @@ at 15 pictures per second; the system analyses 5 of them. After an outage
 of a stand-in camera the picture was back within 20 to 22 seconds; the target is 60.
 
 ## Still open
-- **Nobody has crossed the line at the real gate yet.** Whether the camera's position shows faces well enough is unknown.
+- **Nobody has crossed the line at the real gate yet.** At the distance first tried, faces were 21 to 41 pixels
+  wide, and a name needs 60. Closer to the camera people were matched.
 - **Accuracy at the gate is unmeasured.** It needs [crossings counted by hand](#measure-accuracy-at-the-gate): 100 in each light,
   and 300 by people who are not enrolled. The limits under `faces:` in `config/settings.yaml` are starting values.
 - **Leaving faces may not be visible.** People walking away show their backs. Such exits stay unidentified.
@@ -345,7 +346,7 @@ under **Cameras**, "Try another stream".
 | Page | Shows | Lowest role |
 |---|---|---|
 | Overview | Recorded inside and outside, entries, exits, open alerts, the college day | Viewer |
-| Live view | Camera picture with boxes and names; administrators draw the gate line | Viewer |
+| Live view | Camera picture with a box around everybody, the name and saved details of recognised people, or why a name is missing. Watching records nothing; administrators draw the gate line | Viewer |
 | Attendance log | First in and last out per person, every crossing of a day, CSV export | Viewer |
 | Sessions | Each stay with its breaks | Viewer |
 | Alerts & reviews | Alerts, crossings to review, and decisions about them | Approver |
