@@ -72,6 +72,11 @@ pages.live = {
           </div>
 
           <div class="card">
+            <div class="card-head"><div><div class="card-title">Recognised now</div><div class="card-sub">Filled in from the directory. Seeing somebody here records nothing</div></div></div>
+            <ul id="live-known" class="divide-y divide-stone-100"></ul>
+          </div>
+
+          <div class="card">
             <div class="card-head"><div><div class="card-title">Entries &amp; exits</div><div class="card-sub">Updates as people move</div></div></div>
             <ul id="live-events" class="divide-y divide-stone-100 max-h-[460px] overflow-y-auto"></ul>
           </div>
@@ -85,7 +90,7 @@ pages.live = {
           ${ui.avatar(e.person_name)}
           <div class="min-w-0 flex-1">
             <div class="truncate font-medium ${e.person_name ? '' : 'text-stone-500'}">${ui.esc(e.person_name || ui.RESULTS[e.identity_result])}</div>
-            <div class="text-xs text-stone-400 num">${ui.time(e.ts)}</div>
+            <div class="text-xs text-stone-400 num">${ui.time(e.ts)}${e.faculty_id ? ' · ' + ui.esc(e.faculty_id) : ''}</div>
           </div>
           ${ui.typeBadge(e)}
         </li>`).join('') || ui.empty('No crossings yet today');
@@ -102,6 +107,7 @@ pages.live = {
 
     // Where the picture is inside the canvas: a picture that is not 16:9 has bars beside or above it.
     let player = null, latest = null;
+    let directory = {}, asked = 0, drawn = null;      // for showKnown
     const picture = () => {
       const el = player?.el;
       const w = latest?.w || el?.naturalWidth || el?.videoWidth || cam.width || W;
@@ -212,7 +218,25 @@ pages.live = {
       pill.innerHTML = playing ? '<span class="dot animate-pulse"></span>LIVE' : state === 'error' ? 'OFFLINE' : 'CONNECTING';
       applyLine();
     });
+    // The saved details of everybody who has a name in the picture right now.
+    function showKnown() {
+      const known = (latest?.tracks || []).filter((t) => t.person_id);
+      if (known.some((t) => !directory[t.person_id]) && Date.now() - asked > 5000) {
+        asked = Date.now();
+        api.people().then((all) => { directory = Object.fromEntries(all.map((p) => [p.id, p])); showKnown(); }).catch(() => {});
+      }
+      const html = known.map((t) => {
+        const p = directory[t.person_id] || {};
+        const line = (label, value) => `<div class="flex justify-between gap-3"><dt class="text-stone-500">${label}</dt><dd class="text-right font-medium">${ui.esc(value || '—')}</dd></div>`;
+        return `<li class="px-5 py-4 text-sm" data-known="${t.person_id}">
+          <div class="flex items-center gap-3">${ui.avatar(t.name)}<div class="min-w-0 flex-1 truncate font-medium">${ui.esc(t.name)}</div></div>
+          <dl class="mt-3 space-y-1">${line('Faculty ID', p.faculty_id)}${line('Department', p.department)}${line('Designation', p.designation)}
+            <div class="flex justify-between gap-3"><dt class="text-stone-500">Match confidence</dt><dd>${ui.score(t.score)}</dd></div></dl></li>`;
+      }).join('') || ui.empty('Nobody recognised in the picture');
+      if (html !== drawn) $('live-known').innerHTML = drawn = html;
+    }
     function showCounts() {
+      showKnown();
       const people = latest?.tracks, known = people?.filter((t) => t.name).length;
       $('st-people').textContent = people ? people.length : '–';
       $('st-known').textContent = people ? known : '–';
@@ -231,7 +255,8 @@ pages.live = {
         const b = { x: p.x + t.x * p.k, y: p.y + t.y * p.k, w: t.w * p.k, h: t.h * p.k };
         ctx.strokeStyle = color; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 6); ctx.stroke();
-        const label = t.name || (t.unrecognised ? 'Not recognised' : WHY[t.why] ? WHY[t.why] + (t.why === 'small' ? ` (${t.face_px} px)` : '') : 'No name yet');
+        const id = directory[t.person_id]?.faculty_id;
+        const label = t.name ? t.name + (id ? ` · ${id}` : '') : (t.unrecognised ? 'Not recognised' : WHY[t.why] ? WHY[t.why] + (t.why === 'small' ? ` (${t.face_px} px)` : '') : 'No name yet');
         ctx.font = '600 12px Inter, sans-serif';
         ctx.fillStyle = color;
         ctx.beginPath(); ctx.roundRect(b.x, b.y - 22, ctx.measureText(label).width + 14, 18, 5); ctx.fill();

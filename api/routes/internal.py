@@ -108,7 +108,7 @@ def name_for_live_view(body: Seen):
         conn.execute("set transaction read only")
         who = identify(conn, [body.embedding], body.model_version)
         person = conn.execute("select name from person where id = %s", (who.person_id,)).fetchone()
-    return {"result": who.result, "name": person and person["name"], "score": who.score}
+    return {"result": who.result, "person_id": who.person_id, "name": person and person["name"], "score": who.score}
 
 
 @router.post("/heartbeat")

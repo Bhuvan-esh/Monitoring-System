@@ -33,7 +33,7 @@ def view(names):
     def identify(embedding, _version):
         asked.append(int(embedding[0]))
         name, score = names.get(int(embedding[0]), (None, 0.1))
-        return {"result": "matched" if name else "not_registered", "name": name, "score": score}
+        return {"result": "matched" if name else "not_registered", "person_id": len(name) if name else None, "name": name, "score": score}
     return live.LiveView(identify), asked
 
 
@@ -56,7 +56,7 @@ def test_boxes_and_names():
 
 def test_the_reason_for_a_missing_name():
     v, _ = view({})
-    v._identify = lambda *_: {"result": "low_confidence", "name": None, "score": 0.4}
+    v._identify = lambda *_: {"result": "low_confidence", "person_id": None, "name": None, "score": 0.4}
     small, unsure = track(1), track(2, quality=.5)
     small.data |= {"no_face": "small", "face_px": 41}
     v.show(PICTURE, "BRIGHT", [small, unsure, track(3)])
@@ -105,7 +105,7 @@ def test_the_picture_ends_when_the_camera_falls_silent(monkeypatch):
 def test_names_are_looked_up_only_while_somebody_watches(tmp_path):
     backend = Backend()
     backend.asked = []
-    backend.identify = lambda *face: backend.asked.append(face) or {"result": "matched", "name": "Asha", "score": 0.7}
+    backend.identify = lambda *face: backend.asked.append(face) or {"result": "matched", "person_id": 1, "name": "Asha", "score": 0.7}
     w, _ = make(backend, tmp_path)
     w.start()
     wait_for(lambda: w.live_view.fresh() and w.live_view.fresh().boxes)

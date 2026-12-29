@@ -131,7 +131,11 @@ def test_drawing_the_line_starts_the_counting_and_the_event_appears_in_time(site
     expect(page.locator("#line-state")).to_have_text("Not drawn")
     site.gate.step, site.gate.walking = 0, True
     expect(page.locator("#st-known")).to_have_text("1", timeout=15000)                    # names need no gate line
+    expect(page.locator("#live-known li")).to_contain_text("FAC001")                      # with the saved details
+    expect(page.locator("#live-known li")).to_contain_text("Physics")
+    expect(page.locator("#live-known li")).to_contain_text("Professor")
     site.gate.walking = False
+    expect(page.locator("#live-known")).to_contain_text("Nobody recognised", timeout=15000)
     assert site.admin.get("/api/events").json() == []                                     # and nothing is recorded
     page.get_by_role("button", name="Draw line").click()
     box = page.locator("#live-canvas").bounding_box()
@@ -155,6 +159,7 @@ def test_drawing_the_line_starts_the_counting_and_the_event_appears_in_time(site
     delay = time.time() - datetime.fromisoformat(first["ts"]).timestamp()
     print(f"from crossing to dashboard: {delay:.1f} s")
     assert first["direction"] == "IN" and first["event_type"] == "CHECK_IN" and delay < 10
+    assert [first[k] for k in ("faculty_id", "department", "designation")] == ["FAC001", "Physics", "Professor"]
     expect(page.locator("#st-known")).to_have_text("1", timeout=15000)                    # the name in the live picture
     show(page, "overview")                       # leaving and coming back while the picture runs
     expect(page.locator("#view .kpi-value").first).to_be_visible()

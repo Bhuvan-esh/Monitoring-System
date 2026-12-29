@@ -80,7 +80,7 @@ def site(client, sign_in, conn, monkeypatch, tmp_path):
     admin = sign_in("admin")
 
     def enrol(faculty_id, name, face):
-        made = admin.post("/api/people", json={"faculty_id": faculty_id, "name": name, "department": "Physics", "consent": True}).json()["id"]
+        made = admin.post("/api/people", json={"faculty_id": faculty_id, "name": name, "department": "Physics", "designation": "Professor", "consent": True}).json()["id"]
         photos.append(face)
         admin.post(f"/api/people/{made}/faces", files=[("photos", ("1.jpg", b"x", "image/jpeg"))])
         return made

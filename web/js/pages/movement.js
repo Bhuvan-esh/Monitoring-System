@@ -22,8 +22,8 @@ pages.movement = {
     }, (data, isFirst) => { rows = pages.movement.draw(view, data, isFirst, f, refresh); });
     day.addEventListener('change', () => refresh());
     actions.querySelector('#export-csv').addEventListener('click', () => ui.download(`movement-${day.value || today}.csv`, [
-      ['faculty id', 'name', 'department', 'first in', 'last out', 'entries', 'exits', 'status'],
-      ...rows.map((r) => [r.p.faculty_id, r.p.name, r.p.department, r.firstIn && ui.time(r.firstIn), r.lastOut && ui.time(r.lastOut), r.entries, r.exits,
+      ['faculty id', 'name', 'department', 'designation', 'first in', 'last out', 'entries', 'exits', 'status'],
+      ...rows.map((r) => [r.p.faculty_id, r.p.name, r.p.department, r.p.designation, r.firstIn && ui.time(r.firstIn), r.lastOut && ui.time(r.lastOut), r.entries, r.exits,
         { open: 'inside', on_break: 'on break', closed: 'outside', needs_review: 'no exit recorded', none: 'not seen' }[r.state]]),
     ]));
     await first;
@@ -108,7 +108,8 @@ pages.movement = {
           <td class="num">${ui.time(e.ts)}</td>
           <td>${ui.typeBadge(e)}</td>
           <td><div class="flex items-center gap-3">${ui.avatar(e.person_name, 'h-7 w-7 text-[10px]')}
-            <span class="${e.person_name ? 'font-medium text-ink' : 'text-stone-500'}">${ui.esc(e.person_name || ui.RESULTS[e.identity_result])}</span></div></td>
+            <div><div class="${e.person_name ? 'font-medium text-ink' : 'text-stone-500'}">${ui.esc(e.person_name || ui.RESULTS[e.identity_result])}</div>
+              ${e.person_id ? `<div class="text-xs text-stone-500">${ui.esc([e.faculty_id, e.department, e.designation].filter(Boolean).join(' · '))}</div>` : ''}</div></div></td>
           <td>${ui.score(e.score)}</td>
           <td>${ui.lightBadge(e.light)}</td>
           <td>${ui.reviewPill(e.verification_status)}</td>

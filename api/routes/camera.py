@@ -132,7 +132,7 @@ async def live(camera_id: int, request: Request, _: Viewer):
 
 @router.websocket("/live/{camera_id}/tracks")
 async def tracks(socket: WebSocket, camera_id: int):
-    """The people in the picture, a few times per second: {w, h, light, tracks: [{id, x, y, w, h, name, score}]}."""
+    """The people in the picture, a few times per second: {w, h, light, tracks: [{id, x, y, w, h, name, person_id, score}]}."""
     token, origin = socket.cookies.get(COOKIE), socket.headers.get("origin")
     user = await run_in_threadpool(user_of, token)
     # Browsers send cookies with a WebSocket from any page on this computer, so the page is checked too.

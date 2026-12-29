@@ -13,7 +13,8 @@ from .people import fetch as fetch_person
 router = APIRouter(tags=["movement"])
 
 EVENT = """
-select e.id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, e.score, e.track_id, e.light, e.camera_id,
+select e.id, e.ts, e.direction, e.person_id, p.name as person_name, p.faculty_id, p.department, p.designation,
+       e.score, e.track_id, e.light, e.camera_id,
        e.event_type, e.identity_result, e.verification_status, e.session_id, e.permission_id, e.returns_from_event_id,
        e.counts, e.snapshot_path, e.crop_path
 from movement_event e left join person p on p.id = e.person_id

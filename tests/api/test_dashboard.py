@@ -130,6 +130,7 @@ def test_a_name_for_the_live_view_stores_nothing(gate, conn):  # noqa: F811
     ask = lambda face, headers=WORKER: gate.admin.post(  # noqa: E731
         "/internal/identify", json={"embedding": face, "model_version": MODEL}, headers=headers)
     assert ask(ASHA).json()["name"] == "Asha Rao" and ask(STRANGER).json()["name"] is None
+    assert ask(ASHA).json()["person_id"] and ask(STRANGER).json()["person_id"] is None
     assert ask(ASHA, {}).status_code == 401
     assert conn.execute("select (select count(*) from movement_event) as a, (select count(*) from audit_log) as b").fetchone() == before
 
