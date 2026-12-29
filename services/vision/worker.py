@@ -164,6 +164,7 @@ class Worker:
                     self._store(pipeline.finished(time.time()))
                     continue
                 moment = frame.at.timestamp()
+                pipeline.watched = self.live_view.watchers > 0
                 try:
                     self._store(pipeline.process(frame.image, frame.at))
                     ok = True

@@ -222,6 +222,7 @@ pages.live = {
     const stopTracks = cam.tracks_ws ? Player.tracks(cam.tracks_ws, (f) => { latest = f; showCounts(); },
       (state) => { if (state === 'closed') { latest = null; showCounts(); } }) : () => {};
 
+    const WHY = { dark: 'Too dark for faces', not_seen: 'No face visible', small: 'Face too small', blurred: 'Face blurred', uncertain: 'Not certain' };
     const overlay = setInterval(() => {
       ctx.clearRect(0, 0, W, H);
       const p = picture();
@@ -230,7 +231,7 @@ pages.live = {
         const b = { x: p.x + t.x * p.k, y: p.y + t.y * p.k, w: t.w * p.k, h: t.h * p.k };
         ctx.strokeStyle = color; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 6); ctx.stroke();
-        const label = t.name || (t.unrecognised ? 'Not recognised' : 'No name yet');
+        const label = t.name || (t.unrecognised ? 'Not recognised' : WHY[t.why] ? WHY[t.why] + (t.why === 'small' ? ` (${t.face_px} px)` : '') : 'No name yet');
         ctx.font = '600 12px Inter, sans-serif';
         ctx.fillStyle = color;
         ctx.beginPath(); ctx.roundRect(b.x, b.y - 22, ctx.measureText(label).width + 14, 18, 5); ctx.fill();

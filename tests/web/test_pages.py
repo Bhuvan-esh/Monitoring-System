@@ -129,7 +129,10 @@ def test_drawing_the_line_starts_the_counting_and_the_event_appears_in_time(site
     show(page, "live")
     expect(page.locator("#live-pill")).to_have_text("LIVE", timeout=15000)
     expect(page.locator("#line-state")).to_have_text("Not drawn")
-    assert site.admin.get("/api/events").json() == []
+    site.gate.step, site.gate.walking = 0, True
+    expect(page.locator("#st-known")).to_have_text("1", timeout=15000)                    # names need no gate line
+    site.gate.walking = False
+    assert site.admin.get("/api/events").json() == []                                     # and nothing is recorded
     page.get_by_role("button", name="Draw line").click()
     box = page.locator("#live-canvas").bounding_box()
     page.mouse.move(box["x"] + .1 * box["width"], box["y"] + .6 * box["height"])

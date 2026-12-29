@@ -114,6 +114,7 @@ class Pipeline:
         self.waiting: list[tuple[Crossing, Track]] = []
         self.visible: list[Track] = []
         self.light = "BRIGHT"
+        self.watched = False       # somebody has the live view open: look for everybody's face, also without a gate line
         self.frames, self.spent = 0, defaultdict(float)    # for measuring speed
 
     def change(self, settings: dict, line: GateLine | None) -> None:
@@ -148,6 +149,7 @@ class Pipeline:
         if self.line:
             for t in self.visible:
                 self._watch_line(t, image, around, now, width, height)
+        if self.line or self.watched:
             self._timed("faces", self._look_for_faces, image, around, now, width, height)
         return self.finished(now)
 
@@ -163,15 +165,19 @@ class Pipeline:
 
     def _look_for_faces(self, image, around, now, width, height) -> None:
         if self.light == "DARK":
+            for t in self.visible:
+                t.data["no_face"] = "dark"
             return
         crossing = {id(t) for _, t in self.waiting}
         near = [t for t in self.visible if id(t) in crossing
-                or abs(t.data["passage"].last[2]) < NEAR_LINE * (t.box[3] - t.box[1])]
-        for t in sorted(near, key=lambda t: t.data.get("searched", 0))[:SEARCHES_PER_FRAME]:
+                or "passage" in t.data and abs(t.data["passage"].last[2]) < NEAR_LINE * (t.box[3] - t.box[1])]
+        # People at the line come first. Everybody else gets a turn only for the live view.
+        for t in sorted(near or (self.visible if self.watched else []), key=lambda t: t.data.get("searched", 0))[:SEARCHES_PER_FRAME]:
             t.data["searched"] = now
             part, corner = _cut(image, _head(t.box), 0.15)
             if not part.size:
                 continue
+            t.data["no_face"] = "not_seen"
             for face in self.face_finder.find(part):
                 placed = Face(face.box + np.tile(corner, 2), face.landmarks + corner, face.score)
                 if _owner(placed.box.reshape(2, 2).mean(0), around) == t.id:
@@ -181,7 +187,9 @@ class Pipeline:
     def _keep_face(self, t: Track, face: Face, image, now: float) -> None:
         aligned = align(image, face.landmarks)
         sharp = gates.sharpness(aligned)
-        if gates.problems(face.size, sharp, self.light, self.settings["faces"]):
+        faults = gates.faults(face.size, sharp, self.light, self.settings["faces"])
+        t.data["no_face"], t.data["face_px"] = faults[0] if faults else None, face.size
+        if faults:
             return
         limits = self.settings["movement"]
         kept = [f for f in t.data.get("faces", []) if f.at >= now - 2 * (limits["faces_before_s"] + limits["faces_after_s"])]

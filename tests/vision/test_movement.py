@@ -217,6 +217,37 @@ def test_a_crossing_without_a_usable_face_is_still_reported():
     assert c.direction == "IN" and c.light == "DARK" and c.faces == [] and c.message(1)["faces"] == []
 
 
+def test_without_a_gate_line_faces_are_looked_for_only_while_somebody_watches():
+    people = People()
+    pipe = main.Pipeline(SETTINGS, None, people, Faces(people), Embed())
+    people.now = [person(300, 500, 250), person(900, 500, 250)]
+    pipe.process(noise, START)
+    assert not any("faces" in t.data for t in pipe.visible)
+    pipe.watched = True
+    for i in range(1, 3):                                                  # they take turns
+        assert pipe.process(noise, START + timedelta(seconds=i / 5)) == []
+    assert all(len(t.data["faces"]) == 1 and t.data["no_face"] is None for t in pipe.visible)
+    strict = {**SETTINGS, "faces": SETTINGS["faces"] | {"min_face_px": 90}}
+    pipe.change(strict, None)
+    pipe.process(noise, START + timedelta(seconds=1))
+    assert ("small", 70) in [(t.data["no_face"], t.data["face_px"]) for t in pipe.visible]
+
+
+def test_people_far_from_the_line_get_a_name_but_never_delay_those_near_it():
+    people = People()
+    top = movement.GateLine(.1, .95, .9, .95, 1, .15, 2)
+    pipe = main.Pipeline(SETTINGS, top, people, Faces(people), Embed())
+    pipe.watched = True
+    far, near = person(300, 150, 100), person(900, 600, 250)
+    people.now = [far, near]
+    for i in range(4):
+        pipe.process(noise, START + timedelta(seconds=i / 5))
+    assert ["searched" in t.data for t in pipe.visible] == [False, True]
+    people.now = [far]
+    pipe.process(noise, START + timedelta(seconds=1))
+    assert "searched" in pipe.visible[0].data
+
+
 def test_crossings_come_out_in_time_order_and_only_after_waiting_for_a_face():
     people = People()
     pipe = main.Pipeline(SETTINGS, LEVEL, people, Faces(people), Embed())

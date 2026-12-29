@@ -54,6 +54,16 @@ def test_boxes_and_names():
     assert {k: message["tracks"][0][k] for k in "xywh"} == {"x": 10, "y": 20, "w": 30, "h": 80}
 
 
+def test_the_reason_for_a_missing_name():
+    v, _ = view({})
+    v._identify = lambda *_: {"result": "low_confidence", "name": None, "score": 0.4}
+    small, unsure = track(1), track(2, quality=.5)
+    small.data |= {"no_face": "small", "face_px": 41}
+    v.show(PICTURE, "BRIGHT", [small, unsure, track(3)])
+    v.name_one(Embedder)
+    assert [(t["why"], t["face_px"]) for t in v.people(v.shown)["tracks"]] == [("small", 41), ("uncertain", None), (None, None)]
+
+
 def test_one_name_is_written_beside_one_person_only():
     v, _ = view({1: ("Asha", 0.5), 2: ("Asha", 0.8)})
     v.show(PICTURE, "BRIGHT", [track(1, quality=.5), track(2, quality=.5)])
@@ -71,7 +81,7 @@ def test_a_nameless_person_is_looked_up_again_only_with_a_newer_face(monkeypatch
     assert v.name_one(Embedder) and asked == [1, 1]
     v.show(PICTURE, "BRIGHT", [])
     v.name_one(Embedder)
-    assert not v._asked and not v._names and not v._unrecognised
+    assert not v._asked and not v._names and not v._results
 
 
 def test_large_pictures_are_made_smaller_and_prepared_once():
@@ -95,7 +105,7 @@ def test_the_picture_ends_when_the_camera_falls_silent(monkeypatch):
 def test_names_are_looked_up_only_while_somebody_watches(tmp_path):
     backend = Backend()
     backend.asked = []
-    backend.identify = lambda *face: backend.asked.append(face) or {"name": "Asha", "score": 0.7}
+    backend.identify = lambda *face: backend.asked.append(face) or {"result": "matched", "name": "Asha", "score": 0.7}
     w, _ = make(backend, tmp_path)
     w.start()
     wait_for(lambda: w.live_view.fresh() and w.live_view.fresh().boxes)

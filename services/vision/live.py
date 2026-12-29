@@ -26,6 +26,7 @@ class Shown:
     at: float              # time.monotonic()
     light: str
     boxes: tuple[tuple[int, int, int, int, int], ...]     # track, left, top, width, height
+    why: dict              # track -> (why its last face could not be used, face size), see Pipeline
 
 
 class LiveView:
@@ -37,7 +38,7 @@ class LiveView:
         self._jpeg: tuple[int, bytes] | None = None
         self._faces: dict[int, object] = {}              # track -> its best recent face
         self._names: dict[int, tuple[str, float]] = {}
-        self._unrecognised: set[int] = set()             # tracks whose newest face belongs to nobody registered
+        self._results: dict[int, str] = {}               # track -> what the backend said about its newest face
         self._asked: dict[int, tuple[float, float]] = {}  # track -> when it was last asked about, and the face's time
 
     def show(self, image, light: str, tracks) -> None:
@@ -45,7 +46,8 @@ class LiveView:
         boxes = tuple((t.id, *(int(round(v)) for v in (t.box[0], t.box[1], t.box[2] - t.box[0], t.box[3] - t.box[1]))) for t in tracks)
         faces = {t.id: max(t.data["faces"], key=lambda f: f.quality) for t in tracks if t.data.get("faces")}
         with self._lock:
-            self.shown = Shown(self.shown.number + 1 if self.shown else 1, image, time.monotonic(), light, boxes)
+            self.shown = Shown(self.shown.number + 1 if self.shown else 1, image, time.monotonic(), light, boxes,
+                               {t.id: (t.data.get("no_face"), t.data.get("face_px")) for t in tracks})
             self._faces = faces
 
     def fresh(self) -> Shown | None:
@@ -67,7 +69,7 @@ class LiveView:
     def people(self, shown: Shown) -> dict:
         height, width = shown.image.shape[:2]
         with self._lock:
-            names, unrecognised = dict(self._names), set(self._unrecognised)
+            names, results = dict(self._names), dict(self._results)
         here = {track for track, *_ in shown.boxes}
         # Two people in one picture cannot be the same person: the weaker match loses the name.
         best: dict[str, int] = {}
@@ -77,7 +79,9 @@ class LiveView:
         kept = set(best.values())
         return {"w": width, "h": height, "light": shown.light, "tracks": [
             {"id": track, "x": x, "y": y, "w": w, "h": h, "name": names[track][0] if track in kept else None,
-             "score": round(names[track][1], 3) if track in kept else None, "unrecognised": track in unrecognised} for track, x, y, w, h in shown.boxes]}
+             "score": round(names[track][1], 3) if track in kept else None, "unrecognised": results.get(track) == "not_registered",
+             "why": "uncertain" if results.get(track) == "low_confidence" else None if track in results else shown.why[track][0],
+             "face_px": shown.why[track][1]} for track, x, y, w, h in shown.boxes]}
 
     async def new_pictures(self):
         """Every new picture while somebody watches. Ends when the camera falls silent."""
@@ -99,10 +103,9 @@ class LiveView:
         now = time.monotonic()
         with self._lock:
             here = self._faces
-            for kept in (self._names, self._asked):
+            for kept in (self._names, self._asked, self._results):
                 for track in kept.keys() - {t for t, *_ in (self.shown.boxes if self.shown else ())}:
                     del kept[track]
-            self._unrecognised &= self._asked.keys()
             waiting = [t for t, face in here.items() if t not in self._names
                        and (t not in self._asked or (now - self._asked[t][0] >= NAME_AGAIN_AFTER and face.at > self._asked[t][1]))]
             if not waiting:
@@ -112,11 +115,13 @@ class LiveView:
             self._asked[track] = now, face.at
         answer = self._identify([float(v) for v in embedder.embed(face.aligned)], models.VERSION)
         with self._lock:
-            self._unrecognised.discard(track)
+            news = self._results.get(track) != answer["result"]
+            self._results[track] = answer["result"]
             if answer["name"]:
                 self._names[track] = answer["name"], answer["score"]
-            elif answer["result"] == "not_registered":
-                self._unrecognised.add(track)
+        if news:       # without the name: enough to see why somebody gets none
+            log.info("Live view, person %s: %s, score %s, face %s px", track, answer["result"],
+                     None if answer["score"] is None else round(answer["score"], 2), face.face_px)
         return True
 
     def name_people(self, embedder, stop: threading.Event) -> None:
