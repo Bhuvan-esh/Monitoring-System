@@ -87,7 +87,7 @@ def test_the_pause_stops_growing_at_a_minute():
     live = Live(CAMERA, refuse, lambda _: None, sleep)
     with live:
         wait_for(lambda: len(pauses) == 9)
-    assert pauses == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+    assert pauses == [1, 2, 4, 8, 16, 30, 30, 30, 30]
 
 
 def test_a_refused_login_is_never_repeated():

@@ -8,11 +8,12 @@ request for review, not a finding of misconduct.
 
 **Contents:** [What is built](#what-is-built) · [Architecture](#architecture) · [Phases](#phases) ·
 [Still open](#still-open) · [Layout](#layout) · [Run the system](#run-the-system) · [Production](#production) ·
-[Tests](#tests) · [Enrol faces](#enrol-faces-and-try-matching) · [Connect the camera](#connecting-the-camera) ·
+[Tests](#tests) · [Measure accuracy](#measure-accuracy-at-the-gate) · [Enrol faces](#enrol-faces-and-try-matching) · [Connect the camera](#connecting-the-camera) ·
 [Dashboard pages](#dashboard-pages)
 
-> **Status:** Phases 1 to 6 are built and tested. The real gate camera has not been connected yet, and how accurately the
-> system works at the gate has not been measured. It must not be relied on for decisions about people before that.
+> **Status:** Phases 1 to 6 are built and tested, and the gate camera is connected to the live view. The whole workflow
+> passes with stand-in cameras. Nobody has been recorded at the real gate yet, and how accurately the system works there
+> has not been measured. It must not be relied on for decisions about people before that.
 
 ## What is built
 
@@ -147,20 +148,22 @@ beyond this college project.
 | 4 | Six event types, sessions, alerts, reviews, outbox | Done |
 | 5 | Dashboard on the real backend, sign-in, live view, accounts | Done |
 | 6 | Production setup, network separation, backup and restore | Done. A real power cut has not been tried |
-| 7 | The real camera: connection, position, gate line, light, thresholds | **Next.** Needs the college network |
-| 8 | Whole system at the real gate: every event type, late approval, outage | Not started |
+| 7 | The real camera: connection, position, gate line, light, thresholds | **Started.** Connected and shown in the live view. Position, gate line and accuracy are open |
+| 8 | Whole system: every event type, late approval, outage, accuracy | Built and passed with stand-in cameras. **The run at the real gate is still to do** |
 
 `docs/build-specification.md` says in section 19 what each phase must show before it counts as complete, and in 18.8 the
 proposed accuracy targets.
 
 **Measured so far**, on the laptop it runs on (Intel i5-13420H, no graphics card), with noise pictures of 1920 × 1080: 27 to 37
 pictures per second with an empty gate, 5.1 to 5.9 with three simulated people. The target is 5, so there is little room.
-From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10.
+From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10. The gate camera sends 1920 × 1080 in H.265
+at 15 pictures per second; the system analyses 5 of them. After an outage
+of a stand-in camera the picture was back within 10 to 16 seconds; the target is 60.
 
 ## Still open
-- **The real camera has never been connected.** Its stream, position and light are unknown.
-- **Accuracy at the gate is unmeasured.** It needs a recording from the gate with crossings counted by eye, and at least 300
-  face checks. The limits under `faces:` in `config/settings.yaml` are starting values.
+- **Nobody has crossed the line at the real gate yet.** Whether the camera's position shows faces well enough is unknown.
+- **Accuracy at the gate is unmeasured.** It needs [crossings counted by hand](#measure-accuracy-at-the-gate): 100 in each light,
+  and 300 by people who are not enrolled. The limits under `faces:` in `config/settings.yaml` are starting values.
 - **Leaving faces may not be visible.** People walking away show their backs. Such exits stay unidentified.
 - **A photo held up to the camera is not recognised as a photo.** There is no liveness check.
 - **Only people who cross the gate line are recorded.** Someone who stands in view and turns back appears in the live view only.
@@ -187,7 +190,7 @@ From crossing to dashboard: 3.7 seconds in a simulated run; the target is 10.
 │   └── marking/                  from the original classroom design, not used
 ├── web/                          the dashboard
 ├── tests/                        backend, database, vision, browser and whole-system tests
-├── scripts/                      camera test, live view, enrol photos, try matching
+├── scripts/                      camera test, live view, enrol photos, try matching, measure accuracy
 └── data/crops/                   empty; pictures are kept inside Docker
 ```
 
@@ -261,6 +264,23 @@ The tests use their own database (`attendance_test`) and never touch the real on
 need Chromium and are run by hand; the first lines of `tests/web/test_pages.py` say how.
 `python tests/end_to_end/production.py` starts a second, empty production system beside the real one, stops it without
 warning in the middle of storing crossings, loses its data, restores a backup and then deletes it all again.
+`python tests/end_to_end/outage.py` starts a stand-in camera that sends a test pattern, and takes it away in three ways:
+power, a frozen picture and the network. It also checks that a refused login is tried only once.
+
+## Measure accuracy at the gate
+Somebody stands at the gate and writes down every crossing for a while, with the clock shown in the Live view. Save each
+count in `fpf-private\counts`, in a file named with the day and the light: `2027-01-12 daylight.csv` (or `night`, or `sun`).
+```
+10:00:00,START
+10:02:15,IN,FAC001
+10:02:40,OUT,-
+11:00:00,END
+```
+`-` is somebody who is not registered. Then run `python scripts/accuracy.py` and sign in as an approver or administrator. It
+shows wrong names, missed names, missed and extra crossings, swapped directions, delay and speed for each light, against the
+proposed targets, and lists every mistake with its time. It says "too few to say" below 100 crossings in a light, or below 300
+by people who are not enrolled. It judges what the system decided by itself, even if somebody corrected it afterwards.
+The files name people and times, so they stay out of the project folder.
 
 ## Enrol faces and try matching
 Only people who have agreed in writing. Keep the photos outside OneDrive and Git:

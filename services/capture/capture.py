@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from .source import CameraError, LoginRefused, Source, open_video, probe
 
 log = logging.getLogger("vision.capture")
-FIRST_PAUSE, LONGEST_PAUSE = 1.0, 60.0
+FIRST_PAUSE, LONGEST_PAUSE = 1.0, 30.0       # so that the picture is back within a minute (spec 18.8)
 
 
 @dataclass(frozen=True)

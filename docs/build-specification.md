@@ -616,6 +616,7 @@ All application APIs are under `/api`. Existing dashboard paths and fields must 
 | GET | /movement-sessions | Viewer |
 | GET | /sightings | Viewer |
 | GET | /unrecognised | Viewer; pictures for approvers only |
+| GET | /camera-record | Approver; what the system decided by itself on one day, for measuring accuracy (18.8) |
 
 The existing `/sessions` endpoint refers to lecture sessions, so faculty sessions use a separate one.
 
@@ -973,8 +974,8 @@ Every number in this table is **Proposed**. None has been measured or agreed. S 
 | Repository audit and gap report | **Complete** (21.1) |
 | Architecture | Written; this specification builds on it |
 | Phases 1 to 6 | Built; `README.md` says what is still unmeasured |
-| Phase 7 | Next, needs the real camera |
-| Phase 8 | Not started |
+| Phase 7 | Started: the camera is connected to the live view; its position, the gate line and the accuracy counts are open |
+| Phase 8 | Workflow, outage and accuracy tool built and passed with stand-in cameras; the run at the real gate is open |
 
 ## PHASE 1 – Database and Backend
 

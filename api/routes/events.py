@@ -87,6 +87,24 @@ def _faces(which: str, day: str | None, limit: int, user: dict) -> list[dict]:
     return [_shown(r, user) for r in rows]
 
 
+@router.get("/camera-record")
+def camera_record(_: Approver, day: str = "today"):
+    """What the system decided by itself on one day, whatever a person changed afterwards: every stored crossing, and the
+    frames analysed in each minute, in the college's time. scripts/accuracy.py compares it with crossings counted by hand (spec 18.8)."""
+    start, end = _day(day)
+    zone = sessions.zone().key
+    with db.transaction() as conn:
+        crossings = conn.execute(
+            "select e.ts at time zone %s as at, e.direction, extract(epoch from e.received_at - e.ts)::float8 as delay_s, case when w.id is null then p.faculty_id end as faculty_id,"
+            " case when w.id is null then e.identity_result else 'low_confidence' end as identity_result"
+            " from movement_event e left join person p on p.id = e.recognised_person_id left join lateral (select id from audit_log"
+            " where action = 'identity_withdrawn' and entity = 'movement_event' and entity_id = e.id limit 1) w on true"
+            " where e.ts >= %s and e.ts < %s order by e.ts, e.id", (zone, start, end)).fetchall()
+        minutes = conn.execute("select minute at time zone %s as at, status, frames_ok from camera_health where minute >= %s and minute < %s"
+                               " order by minute", (zone, start, end)).fetchall()
+    return {"crossings": crossings, "minutes": minutes}
+
+
 @router.get("/events/{event_id}")
 def get_event(event_id: int, user: Viewer):
     """One crossing from any list."""

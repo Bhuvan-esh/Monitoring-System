@@ -90,7 +90,7 @@ ROUTES = [
     ("POST", "/people", 3), ("PATCH", "/people/1", 3), ("PUT", "/schedule", 3),
     ("POST", "/people/1/faces", 3), ("DELETE", "/people/1/faces", 3), ("POST", "/enrol/check", 3),
     ("GET", "/settings", 1), ("PUT", "/settings/movement", 3),
-    ("GET", "/events", 1), ("GET", "/events/1", 1), ("GET", "/unrecognised", 1), ("GET", "/events/1/snapshot", 1), ("POST", "/events/1/review", 2),
+    ("GET", "/events", 1), ("GET", "/events/1", 1), ("GET", "/unrecognised", 1), ("GET", "/camera-record", 2), ("GET", "/events/1/snapshot", 1), ("POST", "/events/1/review", 2),
     ("GET", "/movement-sessions", 1), ("GET", "/people/1/timeline", 1),
     ("GET", "/alerts", 2), ("POST", "/alerts/1/resolve", 2),
     ("GET", "/events/1/face", 1), ("GET", "/sightings", 1), ("GET", "/stats/today", 1), ("GET", "/stats/yesterday", 1),
