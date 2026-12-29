@@ -19,7 +19,6 @@ from tests.api.test_faces import ASHA, RAVI, near
 from tests.conftest import PASSWORD
 from tests.vision.test_movement import noise
 
-SECRET = "s" * 32
 HOURS = {"is_working_day": True, "start": "00:01", "end": "23:59"}
 PAGES = ["overview", "live", "movement", "sessions", "alerts", "people", "sightings", "unrecognised", "permissions", "cameras", "health", "settings"]
 
@@ -295,3 +294,19 @@ def test_a_lost_connection_is_shown(site, visit):
     expect(page.locator("#offline-pill")).to_be_visible(timeout=12000)
     page.unroute("**/api/**")
     expect(page.locator("#offline-pill")).to_be_hidden(timeout=12000)
+
+
+def test_an_old_answer_that_arrives_late_does_not_replace_a_newer_one(visit):
+    drawn = visit().evaluate("""async () => {
+      const drawn = [], waits = [[0, 'start'], [300, 'before the change'], [20, 'after the change']];
+      const [first, stop, refresh] = ui.live(async () => {
+        const [ms, text] = waits.shift();
+        await new Promise((done) => setTimeout(done, ms));
+        return text;
+      }, (text) => drawn.push(text), 60000);
+      await first;
+      await Promise.all([refresh(), refresh()]);
+      stop();
+      return drawn;
+    }""")
+    assert drawn == ["start", "after the change"]

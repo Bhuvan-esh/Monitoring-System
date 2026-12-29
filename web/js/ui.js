@@ -80,15 +80,16 @@ const ui = {
   // Runs `load` now and then every few seconds while the page is open and visible, and calls `draw` when
   // something changed. Returns [first run, stop].
   live(load, draw, every = 4000) {
-    let stopped = false, timer = null, before = null;
+    let stopped = false, timer = null, before = null, latest = 0;
     const run = async (first) => {
       if (stopped) return;
+      const mine = ++latest;                     // an older answer that arrives late must not replace a newer one
       try {
         if (first || !document.hidden) {
           const data = await load();
           ui.connection(true);
           const now = JSON.stringify(data);
-          if (!stopped && now !== before) { before = now; draw(data, first); }
+          if (!stopped && mine === latest && now !== before) { before = now; draw(data, first); }
         }
       } catch (err) {
         if (first) throw err;
